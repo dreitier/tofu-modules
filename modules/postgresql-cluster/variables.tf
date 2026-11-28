@@ -150,3 +150,9 @@ variable "primary_update_method" {
     error_message = "primary_update_method must be \"restart\" or \"switchover\"."
   }
 }
+
+variable "enable_pdb" {
+  type        = bool
+  default     = true
+  description = "Create the PodDisruptionBudget of the primary (enablePDB). With instances = 1 it blocks every node drain (kured, cluster upgrades) until the drain times out – false allows the drain, PostgreSQL is then down until the pod runs again"
+}
