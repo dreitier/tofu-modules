@@ -1,0 +1,85 @@
+# OS maintenance (dreitier/basement docs/os-maintenance.md, taken from tg-env): security updates are installed
+# nightly (Ansible role os_updates), reboots follow per host (automatic right after the run, kured for the cluster
+# nodes). These alerts catch a host where that chain is stuck. os_* metrics come from a textfile collector where
+# one reads the role's directory; without them only KuredRebootPending, HostUptimeLong and MaintenanceReboot work.
+groups:
+  - name: OsMaintenance
+    rules:
+      # `for` instead of min_over_time(…[Nd]): a new series has no history, min_over_time over the few samples
+      # it has fired right away. 25h = one nightly run (+ random delay) to install and reboot.
+      - alert: HostRebootRequired
+        expr: os_reboot_required == 1
+        for: 25h
+        labels:
+          severity: warning
+        annotations:
+          summary: '{{ $labels.instance }} needs a reboot for more than 24 hours'
+          description: >-
+            Installed updates (kernel, glibc, systemd, …) are only active after a reboot. Hosts with
+            os_updates_reboot reboot themselves after the nightly run – check its journal
+            (dnf-automatic/dnf5-automatic or unattended-upgrades).
+      # Not the hourly os_updates_pending: dnf makecache / apt-daily refresh the metadata during the day, and Fedora
+      # publishes security updates almost daily – the hourly count is > 0 most of the time although every night
+      # installs everything (virt0, 2026-11-28). These two come from the nightly run itself (ExecStartPost).
+      - alert: HostSecurityUpdatesNotInstalled
+        expr: os_updates_pending_after_run{type="security"} > 0
+        for: 25h
+        labels:
+          severity: warning
+        annotations:
+          summary: '{{ $labels.instance }}: {{ $value }} security updates left after two nightly runs'
+          description: >-
+            The nightly run succeeded but didn't install them (held packages, a dependency outside the security
+            updates, conflicts). `dnf check-update --security` / `apt list --upgradable` on the host, then update by hand.
+      - alert: HostUpdateRunMissing
+        expr: time() - os_updates_last_run_success_timestamp_seconds > 36 * 3600
+        for: 1h
+        labels:
+          severity: warning
+        annotations:
+          summary: 'No successful nightly update run on {{ $labels.instance }} for more than 36 hours'
+          description: >-
+            dnf-automatic/dnf5-automatic or apt-daily-upgrade failed or didn't run – journal of the service
+            (repository errors, a full disk, a held lock).
+      - alert: HostUpdateMetricsStale
+        expr: time() - os_updates_metrics_timestamp_seconds > 3 * 3600
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: 'No OS update metrics from {{ $labels.instance }} for 3 hours'
+          description: 'Timer os-updates-textfile.timer (role os_updates) not running or the script fails.'
+      - alert: KuredRebootPending
+        expr: kured_reboot_required == 1
+        for: 3d
+        labels:
+          severity: warning
+        annotations:
+          summary: 'kured has not rebooted {{ $labels.node }} for more than 3 days'
+          description: >-
+            Reboots happen in kured's window only while no other alert fires (module kured, alert_filter_regexp)
+            and the drain succeeds within 15 minutes. Check firing alerts, PodDisruptionBudgets and the kured logs
+            (kubectl -n kured logs ds/kured, "Reboot blocked").
+      - alert: HostUptimeLong
+        expr: (time() - node_boot_time_seconds) > 45 * 86400
+        for: 1h
+        labels:
+          severity: warning
+        annotations:
+          summary: '{{ $labels.instance }} has been up for {{ $value | humanizeDuration }}'
+          description: >-
+            Fallback for hosts without os_* metrics: a host that never reboots never activates kernel updates.
+      # Maintenance marker (severity none, routed to blackhole): fires while kured works on a node (cordoned and
+      # reboot required) and for 15 minutes after any host booted. Alertmanager inhibits the warnings of the same
+      # cluster meanwhile (prometheus.tf, inhibit_rules) – a node reboot restarts pods, moves
+      # volumes and blips scrapes. keep_firing_for bridges the minutes in which a rebooting control plane (API, etcd)
+      # delivers no metrics at all. Critical alerts are never inhibited.
+      - alert: MaintenanceReboot
+        expr: |
+          count by (cluster) (kube_node_spec_unschedulable == 1 and on (node) kured_reboot_required == 1)
+          or count by (cluster) ((time() - node_boot_time_seconds) < 900)
+        keep_firing_for: 20m
+        labels:
+          severity: none
+        annotations:
+          summary: 'Node or host reboot in progress (cluster {{ $labels.cluster }}) – warnings are inhibited'

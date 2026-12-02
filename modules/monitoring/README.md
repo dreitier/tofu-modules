@@ -27,6 +27,7 @@ The resources live in the files named above; this file only describes the module
 | <a name="input_grafana_pvc_size"></a> [grafana\_pvc\_size](#input\_grafana\_pvc\_size) | SQLite database (users, preferences, annotations); dashboards and datasources are provisioned | `string` | `"10Gi"` | no |
 | <a name="input_grafana_version"></a> [grafana\_version](#input\_grafana\_version) | n/a | `string` | n/a | yes |
 | <a name="input_heartbeat"></a> [heartbeat](#input\_heartbeat) | External heartbeat for the Watchdog alert (healthchecks.io ping URL in OpenBao); null = Watchdog is dropped | <pre>object({<br/>    kv_name     = string<br/>    kv_property = optional(string, "ping_url")<br/>  })</pre> | `null` | no |
+| <a name="input_host_textfile_dir"></a> [host\_textfile\_dir](#input\_host\_textfile\_dir) | Host directory with Prometheus textfile metrics (basement: Ansible role os\_updates), read by the Alloy DaemonSet and sent as job host-textfile; null = off | `string` | `"/var/lib/prometheus/node-exporter"` | no |
 | <a name="input_ingress_class"></a> [ingress\_class](#input\_ingress\_class) | n/a | `string` | `"traefik-internal"` | no |
 | <a name="input_internal_domain"></a> [internal\_domain](#input\_internal\_domain) | Domain of the internal ingresses (grafana.<domain>) | `string` | n/a | yes |
 | <a name="input_k8s_monitoring_version"></a> [k8s\_monitoring\_version](#input\_k8s\_monitoring\_version) | n/a | `string` | n/a | yes |

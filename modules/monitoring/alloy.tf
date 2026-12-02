@@ -1,13 +1,12 @@
 # Grafana k8s-monitoring (Alloy): pod logs, node journal and Kubernetes events → Loki; etcd metrics (RKE2
-# serves them on 127.0.0.1:2381 of the etcd node) → Prometheus remote write. Node and Kubernetes metrics come
+# serves them on 127.0.0.1:2381 of the etcd node) and the hosts' textfile metrics (host_textfile_dir, OS updates)
+# → Prometheus remote write. Node and Kubernetes metrics come
 # from kube-prometheus-stack (node-exporter, kube-state-metrics, kubelet/cAdvisor).
 locals {
   # GeoIP database (config/alloy/traefik-geoip.alloy): emptyDir filled by the init container, read-only in Alloy.
   # Second Helm values document (deep-merged); both branches are strings – a conditional must return the same type
   geoip_values_yaml = var.geoip_init == null ? "{}" : yamlencode({ collectors = { alloy-logs = {
-    alloy = { mounts = { extra = [{ name = "geoip", mountPath = "/geoip", readOnly = true }] } }
     controller = {
-      volumes = { extra = [{ name = "geoip", emptyDir = { sizeLimit = "64Mi" } }] }
       initContainers = [{
         name         = "geoip-db"
         image        = try(var.geoip_init.image, "")
@@ -20,6 +19,17 @@ locals {
       }]
     }
   } } })
+
+  # Extra volumes of alloy-logs: one list for both features (a second values document would replace the list)
+  alloy_logs_mounts = concat(
+    var.host_textfile_dir == null ? [] : [{ name = "host-textfile", mountPath = "/host/textfile", readOnly = true }],
+    var.geoip_init == null ? [] : [{ name = "geoip", mountPath = "/geoip", readOnly = true }],
+  )
+  alloy_logs_volumes = concat(
+    var.host_textfile_dir == null ? [] : [{ name = "host-textfile", hostPath = { path = var.host_textfile_dir, type = "DirectoryOrCreate" } }],
+    var.geoip_init == null ? [] : [{ name = "geoip", emptyDir = { sizeLimit = "64Mi" } }],
+  )
+  host_textfile_alloy = var.host_textfile_dir == null ? "" : file("${path.module}/manifests/alloy-host-textfile.alloy")
 
   k8s_monitoring_values = {
     cluster = { name = var.cluster_label }
@@ -34,10 +44,11 @@ locals {
       alloy-logs = {
         presets             = ["filesystem-log-reader", "daemonset"]
         includeDestinations = ["prometheus"]
-        extraConfig         = file("${path.module}/manifests/alloy-etcd-metrics.alloy")
+        extraConfig         = join("\n", [file("${path.module}/manifests/alloy-etcd-metrics.alloy"), local.host_textfile_alloy])
         alloy = {
           extraEnv  = [{ name = "NODE_NAME", valueFrom = { fieldRef = { fieldPath = "spec.nodeName" } } }]
           resources = var.resources.alloy_logs
+          mounts    = { extra = local.alloy_logs_mounts }
         }
         configReloader = { resources = var.resources.alloy_config_reloader }
         controller = {
@@ -45,6 +56,7 @@ locals {
           hostNetwork = true
           dnsPolicy   = "ClusterFirstWithHostNet"
           tolerations = [{ operator = "Exists" }]
+          volumes     = { extra = local.alloy_logs_volumes }
         }
       }
       alloy-singleton = {
