@@ -37,7 +37,7 @@ jobs:
     steps:
       - name: Run multi-semantic-release
         id: release
-        uses: dreitier/shared-ci-components/multi-semantic-release@486b3fed3ce26e365ef8de6a17cde2ad86b4e269 # v1.3.0
+        uses: dreitier/shared-ci-components/multi-semantic-release@b15be42fce572d52fd1825bbcc7f2274fca254ef # v1.4.2
         with:
           app-client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
           app-private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
