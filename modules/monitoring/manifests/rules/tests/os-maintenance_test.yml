@@ -39,7 +39,7 @@ tests:
     input_series:
       - series: 'node_boot_time_seconds{cluster="rancher", instance="prod-rancher"}'
         values: '0x120'
-      - series: 'node_boot_time_seconds{cluster="dreitier", instance="10.0.1.21:9100"}'
+      - series: 'node_boot_time_seconds{cluster="dreitier", instance="dreitier-worker01"}'
         values: '-4320000x120'
     alert_rule_test:
       - eval_time: 5m
@@ -51,8 +51,8 @@ tests:
       - eval_time: 90m
         alertname: HostUptimeLong
         exp_alerts:
-          - exp_labels: {severity: warning, cluster: dreitier, instance: "10.0.1.21:9100"}
+          - exp_labels: {severity: warning, cluster: dreitier, instance: "dreitier-worker01"}
             exp_annotations:
-              summary: '10.0.1.21:9100 has been up for 50d 1h 30m 0s'
+              summary: 'dreitier-worker01 has been up for 50d 1h 30m 0s'
               description: >-
                 Fallback for hosts without os_* metrics: a host that never reboots never activates kernel updates.
