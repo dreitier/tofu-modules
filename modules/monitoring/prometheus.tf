@@ -110,6 +110,17 @@ locals {
       resources = { requests = { cpu = "10m", memory = "32Mi" }, limits = { memory = "64Mi" } }
       # Also on the control-plane node (cp01)
       tolerations = [{ operator = "Exists" }]
+      # instance = node name instead of <IP>:9100, as with Alloy on the Rancher VM/gateway and the host-textfile
+      # metrics (os_*) – the Hosts and OS maintenance dashboards join on instance
+      prometheus = {
+        monitor = {
+          relabelings = [{
+            sourceLabels = ["__meta_kubernetes_pod_node_name"]
+            targetLabel  = "instance"
+            action       = "replace"
+          }]
+        }
+      }
     }
 
     prometheusOperator = {
