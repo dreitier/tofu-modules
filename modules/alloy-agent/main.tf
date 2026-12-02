@@ -3,7 +3,8 @@
 # ingresses (internal Traefik, no login – docs/monitoring.md). Every series and log line gets
 # cluster=<cluster_label> (destination clusterLabels, chart default).
 #   logs:    pod logs, node journal, Kubernetes events
-#   metrics: kubelet, cAdvisor, kube-state-metrics, node-exporter (deployed by the chart), annotated pods
+#   metrics: kubelet, cAdvisor, kube-state-metrics, node-exporter (deployed by the chart), annotated pods,
+#            the host's textfile metrics (host_textfile_dir, OS updates)
 #            (k8s.grafana.com/scrape, e.g. Traefik)
 # Job labels as in kube-prometheus-stack (kubelet, kube-state-metrics, node-exporter) and metrics_path on the
 # kubelet jobs, so its default dashboards and rules cover this cluster too; full metric sets instead of the
@@ -12,9 +13,7 @@ locals {
   # GeoIP database (config/alloy/traefik-geoip.alloy): emptyDir filled by the init container, read-only in Alloy.
   # Second Helm values document (deep-merged); both branches are strings – a conditional must return the same type
   geoip_values_yaml = var.geoip_init == null ? "{}" : yamlencode({ collectors = { alloy-logs = {
-    alloy = { mounts = { extra = [{ name = "geoip", mountPath = "/geoip", readOnly = true }] } }
     controller = {
-      volumes = { extra = [{ name = "geoip", emptyDir = { sizeLimit = "64Mi" } }] }
       initContainers = [{
         name         = "geoip-db"
         image        = try(var.geoip_init.image, "")
@@ -27,6 +26,17 @@ locals {
       }]
     }
   } } })
+
+  # Extra volumes of alloy-logs: one list for both features (a second values document would replace the list)
+  alloy_logs_mounts = concat(
+    var.host_textfile_dir == null ? [] : [{ name = "host-textfile", mountPath = "/host/textfile", readOnly = true }],
+    var.geoip_init == null ? [] : [{ name = "geoip", mountPath = "/geoip", readOnly = true }],
+  )
+  alloy_logs_volumes = concat(
+    var.host_textfile_dir == null ? [] : [{ name = "host-textfile", hostPath = { path = var.host_textfile_dir, type = "DirectoryOrCreate" } }],
+    var.geoip_init == null ? [] : [{ name = "geoip", emptyDir = { sizeLimit = "64Mi" } }],
+  )
+  host_textfile_alloy = var.host_textfile_dir == null ? "" : file("${path.module}/manifests/alloy-host-textfile.alloy")
 
   # The ServiceMonitors of kube-prometheus-stack set metrics_path; its kubelet rules/dashboards filter on it
   metrics_path_rule = <<-EOT
@@ -50,10 +60,17 @@ locals {
 
     collectors = {
       alloy-logs = {
-        presets = ["filesystem-log-reader", "daemonset"]
-        alloy   = { resources = var.resources.alloy_logs }
+        presets             = ["filesystem-log-reader", "daemonset"]
+        includeDestinations = var.host_textfile_dir == null ? [] : ["prometheus"]
+        extraConfig         = local.host_textfile_alloy
+        alloy = {
+          resources = var.resources.alloy_logs
+          extraEnv  = [{ name = "NODE_NAME", valueFrom = { fieldRef = { fieldPath = "spec.nodeName" } } }]
+          mounts    = { extra = local.alloy_logs_mounts }
+        }
         controller = {
           tolerations = [{ operator = "Exists" }]
+          volumes     = { extra = local.alloy_logs_volumes }
         }
       }
       alloy-singleton = {

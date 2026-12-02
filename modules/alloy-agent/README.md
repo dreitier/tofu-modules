@@ -20,6 +20,7 @@ chart's allow lists for the same reason.
 | ---- | ----------- | ---- | ------- | :------: |
 | <a name="input_cluster_label"></a> [cluster\_label](#input\_cluster\_label) | Value of the `cluster` label on all metrics and logs | `string` | n/a | yes |
 | <a name="input_geoip_init"></a> [geoip\_init](#input\_geoip\_init) | Init container of alloy-logs that downloads the GeoIP database into /geoip (emptyDir), e.g. config/alloy/geoip-download.sh; required when the pod-log stages include config/alloy/traefik-geoip.alloy. null = no GeoIP | <pre>object({<br/>    image  = string<br/>    script = string<br/>  })</pre> | `null` | no |
+| <a name="input_host_textfile_dir"></a> [host\_textfile\_dir](#input\_host\_textfile\_dir) | Host directory with Prometheus textfile metrics (basement: Ansible role os\_updates), read by the Alloy DaemonSet and sent as job host-textfile; null = off | `string` | `"/var/lib/prometheus/node-exporter"` | no |
 | <a name="input_k8s_monitoring_version"></a> [k8s\_monitoring\_version](#input\_k8s\_monitoring\_version) | n/a | `string` | n/a | yes |
 | <a name="input_kv_mount"></a> [kv\_mount](#input\_kv\_mount) | n/a | `string` | `"infra"` | no |
 | <a name="input_loki_url"></a> [loki\_url](#input\_loki\_url) | Base URL of the central Loki, e.g. https://loki.intern.<domain> | `string` | n/a | yes |

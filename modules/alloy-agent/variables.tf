@@ -89,3 +89,9 @@ variable "geoip_init" {
   default     = null
   description = "Init container of alloy-logs that downloads the GeoIP database into /geoip (emptyDir), e.g. config/alloy/geoip-download.sh; required when the pod-log stages include config/alloy/traefik-geoip.alloy. null = no GeoIP"
 }
+
+variable "host_textfile_dir" {
+  type        = string
+  default     = "/var/lib/prometheus/node-exporter"
+  description = "Host directory with Prometheus textfile metrics (basement: Ansible role os_updates), read by the Alloy DaemonSet and sent as job host-textfile; null = off"
+}

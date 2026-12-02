@@ -67,6 +67,9 @@ locals {
       { source_matchers = ["severity=\"warning\""], target_matchers = ["severity=\"info\""], equal = ["namespace", "alertname"] },
       { source_matchers = ["alertname=\"InfoInhibitor\""], target_matchers = ["severity=\"info\""], equal = ["namespace"] },
       { source_matchers = ["alertname=\"BlackboxProbeFailed\""], target_matchers = ["alertname=\"CertificateExpiresSoon\""], equal = ["instance"] },
+      # Node/host reboot (kured, os_updates – rules/os-maintenance.yml): no warnings of that cluster meanwhile,
+      # criticals still go out
+      { source_matchers = ["alertname=\"MaintenanceReboot\""], target_matchers = ["severity=\"warning\""], equal = ["cluster"] },
     ]
   }
 

@@ -1,0 +1,58 @@
+# promtool test rules modules/monitoring/manifests/rules/tests/os-maintenance_test.yml
+# (outside rules/*.yml, so it isn't deployed as PrometheusRule)
+rule_files:
+  - ../os-maintenance.yml
+
+evaluation_interval: 1m
+
+tests:
+  # kured: reboot pending for more than 3 days → KuredRebootPending; node cordoned meanwhile → MaintenanceReboot
+  - interval: 1m
+    input_series:
+      - series: 'kured_reboot_required{cluster="dreitier", node="worker01"}'
+        values: '1x4600'
+      - series: 'kube_node_spec_unschedulable{cluster="dreitier", node="worker01"}'
+        values: '0x4440 1x160'
+    alert_rule_test:
+      - eval_time: 71h
+        alertname: KuredRebootPending
+        exp_alerts: []
+      - eval_time: 73h
+        alertname: KuredRebootPending
+        exp_alerts:
+          - exp_labels: {severity: warning, cluster: dreitier, node: worker01}
+            exp_annotations:
+              summary: 'kured has not rebooted worker01 for more than 3 days'
+              description: >-
+                Reboots happen in kured's window only while no other alert fires (module kured, alert_filter_regexp)
+                and the drain succeeds within 15 minutes. Check firing alerts, PodDisruptionBudgets and the kured logs
+                (kubectl -n kured logs ds/kured, "Reboot blocked").
+      - eval_time: 75h
+        alertname: MaintenanceReboot
+        exp_alerts:
+          - exp_labels: {severity: none, cluster: dreitier}
+            exp_annotations:
+              summary: 'Node or host reboot in progress (cluster dreitier) – warnings are inhibited'
+
+  # host rebooted 5 minutes ago → MaintenanceReboot; host up for 50 days → HostUptimeLong
+  - interval: 1m
+    input_series:
+      - series: 'node_boot_time_seconds{cluster="rancher", instance="prod-rancher"}'
+        values: '0x120'
+      - series: 'node_boot_time_seconds{cluster="dreitier", instance="10.0.1.21:9100"}'
+        values: '-4320000x120'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: MaintenanceReboot
+        exp_alerts:
+          - exp_labels: {severity: none, cluster: rancher}
+            exp_annotations:
+              summary: 'Node or host reboot in progress (cluster rancher) – warnings are inhibited'
+      - eval_time: 90m
+        alertname: HostUptimeLong
+        exp_alerts:
+          - exp_labels: {severity: warning, cluster: dreitier, instance: "10.0.1.21:9100"}
+            exp_annotations:
+              summary: '10.0.1.21:9100 has been up for 50d 1h 30m 0s'
+              description: >-
+                Fallback for hosts without os_* metrics: a host that never reboots never activates kernel updates.

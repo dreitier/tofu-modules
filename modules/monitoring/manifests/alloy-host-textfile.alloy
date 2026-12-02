@@ -1,0 +1,31 @@
+// OS update metrics of the host (role os_updates in dreitier/basement: os_updates_*, os_reboot_required), written as
+// textfile into the directory that is mounted read-only at /host/textfile. Only the textfile collector – the
+// node metrics come from node-exporter. instance = the node name, like the node-exporter series.
+prometheus.exporter.unix "host_textfile" {
+  set_collectors = ["textfile"]
+
+  textfile {
+    directory = "/host/textfile"
+  }
+}
+
+discovery.relabel "host_textfile" {
+  targets = prometheus.exporter.unix.host_textfile.targets
+
+  rule {
+    target_label = "instance"
+    replacement  = sys.env("NODE_NAME")
+  }
+
+  rule {
+    target_label = "job"
+    replacement  = "host-textfile"
+  }
+}
+
+prometheus.scrape "host_textfile" {
+  targets         = discovery.relabel.host_textfile.output
+  job_name        = "host-textfile"
+  scrape_interval = "60s"
+  forward_to      = [prometheus.remote_write.prometheus.receiver]
+}
