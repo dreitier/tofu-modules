@@ -12,11 +12,12 @@ resource "kubernetes_manifest" "openbao" {
     spec = {
       provider = {
         # OpenBao speaks the Vault API
-        vault = {
-          server   = var.openbao_server
-          path     = var.kv_mount
-          version  = "v2"
-          caBundle = var.ca_bundle_pem == null ? null : base64encode(var.ca_bundle_pem)
+        # caBundle only when set: a null attribute in a kubernetes_manifest shows up as
+        # "+ caBundle = (known after apply)" in every plan
+        vault = merge({
+          server  = var.openbao_server
+          path    = var.kv_mount
+          version = "v2"
           auth = {
             kubernetes = {
               mountPath = var.auth_mount
@@ -27,7 +28,7 @@ resource "kubernetes_manifest" "openbao" {
               }
             }
           }
-        }
+        }, var.ca_bundle_pem == null ? {} : { caBundle = base64encode(var.ca_bundle_pem) })
       }
     }
   }
