@@ -101,6 +101,8 @@ resource "keycloak_group" "this" {
 locals {
   # Default scopes of every client of this realm: Keycloak's built-ins + groups
   client_default_scopes = ["basic", "acr", "profile", "email", "roles", "web-origins", keycloak_openid_client_scope.groups.name]
+  # Optional scopes of every OIDC client: Keycloak's built-ins (as on a new client)
+  client_optional_scopes = ["address", "phone", "offline_access", "microprofile-jwt", "organization"]
 }
 
 # Group membership as "groups" claim in tokens (OpenBao bound_claims, NetBird JWT group sync)
@@ -144,12 +146,13 @@ resource "keycloak_openid_client" "netbird" {
   pkce_code_challenge_method = "S256"
 }
 
-resource "keycloak_openid_client_default_scopes" "netbird" {
+resource "keycloak_client_scope_assignments" "netbird" {
   count = length(keycloak_openid_client.netbird)
 
-  realm_id       = keycloak_realm.this.id
-  client_id      = keycloak_openid_client.netbird[0].id
-  default_scopes = local.client_default_scopes
+  realm_id        = keycloak_realm.this.id
+  client_id       = keycloak_openid_client.netbird[0].id
+  default_scopes  = local.client_default_scopes
+  optional_scopes = local.client_optional_scopes
 }
 
 # TODO netbird-backend (confidential, service_accounts_enabled = true) + keycloak_openid_client_service_account_role

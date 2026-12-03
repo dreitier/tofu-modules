@@ -53,12 +53,13 @@ resource "vault_kv_secret_v2" "client" {
   data_json_wo_version = each.value.secret_version
 }
 
-# Groups claim for the apps: the "groups" scope (realm.tf) is not a default of new clients. The list
-# replaces the client's defaults, so Keycloak's built-in ones are repeated.
-resource "keycloak_openid_client_default_scopes" "this" {
+# Groups claim for the apps: the "groups" scope (realm.tf) is not a default of new clients. Authoritative for
+# default and optional scopes, so Keycloak's built-in ones are repeated.
+resource "keycloak_client_scope_assignments" "this" {
   for_each = var.clients
 
-  realm_id       = keycloak_realm.this.id
-  client_id      = keycloak_openid_client.this[each.key].id
-  default_scopes = local.client_default_scopes
+  realm_id        = keycloak_realm.this.id
+  client_id       = keycloak_openid_client.this[each.key].id
+  default_scopes  = local.client_default_scopes
+  optional_scopes = local.client_optional_scopes
 }
