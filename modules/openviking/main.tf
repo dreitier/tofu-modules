@@ -6,6 +6,12 @@
 # ov.conf is rendered by an ExternalSecret from OpenBao/Vault (root API key) – no secret in the state.
 # Data (AGFS file store + local vector DB) on a PVC (prevent_destroy); the SQLite task queue on an emptyDir
 # (SQLite on NFS is unreliable – pending indexing tasks are lost on a restart, the stored data is not).
+# Optional (var.oauth_enabled): OpenViking's native OAuth 2.1 server for MCP clients (discovery, dynamic client
+# registration, PKCE; consent in the Studio with the user's API key, opaque ovat_ tokens in {workspace}/oauth.db).
+# Optional (var.public_hostname): a second Ingress on the public class with ONLY the OAuth and MCP paths, for
+# agents running outside the VPN (claude.ai connectors, cloud agents); the issuer is then the public host.
+# Optional (var.backup): nightly logical full backup (`ov backup`, OVPack: resources, all users' memories and
+# sessions, agent space – not the account/user/key registry) by a CronJob → S3 via IRSA (PutObject only).
 
 locals {
   name        = "openviking"
@@ -19,9 +25,30 @@ locals {
   ollama_labels = { "app.kubernetes.io/name" = local.ollama_name }
   ollama_url    = "http://${local.ollama_name}.${var.namespace}.svc.cluster.local:11434"
 
+  # Public origin: OAuth issuer, WWW-Authenticate resource_metadata, MCP upload URLs
+  public_base_url = "https://${coalesce(var.public_hostname, var.hostname)}"
+
+  # Paths of the public Ingress: OAuth protocol (MCP SDK: /authorize, /token, /register, /revoke, well-known
+  # metadata), Studio consent (SPA + /api/v1/auth/oauth/pending/<id>, /api/v1/auth/oauth-verify, the
+  # cross-device fallback /oauth/authorize/page[/status]), MCP itself and the token-authorized MCP upload URL.
+  # Everything else (REST API, admin API) answers 404 on the public host.
+  public_paths = {
+    "/.well-known"                  = "Prefix"
+    "/authorize"                    = "Exact"
+    "/token"                        = "Exact"
+    "/register"                     = "Exact"
+    "/revoke"                       = "Exact"
+    "/oauth"                        = "Prefix"
+    "/studio"                       = "Prefix"
+    "/api/v1/auth/oauth"            = "Prefix"
+    "/api/v1/auth/oauth-verify"     = "Exact"
+    "/mcp"                          = "Prefix"
+    "/api/v1/resources/temp_upload" = "Exact"
+  }
+
   # ov.conf (JSON) as an External Secrets template; {{ .x }} are filled from OpenBao/Vault. trim: a value written
   # with `bao kv put key=-` ends in a newline, which is an invalid control character inside a JSON string
-  ov_conf = jsonencode({
+  ov_conf = jsonencode(merge({
     server = {
       host         = "0.0.0.0"
       port         = 1933
@@ -44,7 +71,9 @@ locals {
         dimension = var.embedding.dimension
       }
     }
-  })
+    }, var.oauth_enabled ? {
+    oauth = { enabled = true, issuer = local.public_base_url }
+  } : {}))
 }
 
 resource "kubernetes_namespace_v1" "this" {
@@ -131,7 +160,7 @@ resource "kubernetes_deployment_v1" "this" {
           }
           env {
             name  = "OPENVIKING_PUBLIC_BASE_URL"
-            value = "https://${var.hostname}"
+            value = local.public_base_url
           }
 
           liveness_probe {
@@ -385,4 +414,237 @@ resource "kubernetes_service_v1" "ollama" {
       target_port = "http"
     }
   }
+}
+
+# Public Ingress (optional): only the OAuth and MCP paths (local.public_paths), Let's Encrypt via http-01
+resource "kubernetes_ingress_v1" "public" {
+  count = var.public_hostname == null ? 0 : 1
+
+  metadata {
+    name        = "${local.name}-public"
+    namespace   = kubernetes_namespace_v1.this.metadata[0].name
+    annotations = { "cert-manager.io/cluster-issuer" = var.public_cluster_issuer }
+  }
+  spec {
+    ingress_class_name = var.public_ingress_class
+    tls {
+      hosts       = [var.public_hostname]
+      secret_name = "${local.name}-public-tls"
+    }
+    rule {
+      host = var.public_hostname
+      http {
+        dynamic "path" {
+          for_each = local.public_paths
+          content {
+            path      = path.key
+            path_type = path.value
+            backend {
+              service {
+                name = kubernetes_service_v1.this.metadata[0].name
+                port {
+                  name = "http"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+
+  lifecycle {
+    precondition {
+      condition     = var.oauth_enabled
+      error_message = "public_hostname only routes the OAuth and MCP paths – set oauth_enabled = true."
+    }
+  }
+}
+
+# --- Backup ----------------------------------------------------------------------------------------------
+# CronJob: the init container (OpenViking image, `ov` CLI) runs `ov backup` with the key of an ADMIN user of the
+# account (ovcli.conf rendered by an ExternalSecret) into an emptyDir – multi-part, so packages above the
+# single-file limit (256 MB) work – and tars the parts into one object; the second container uploads it to S3
+# via IRSA (role with PutObject only, retention = the bucket's lifecycle rule). Not an atomic snapshot: content
+# written during the backup may come from different moments. The archive holds plaintext content incl. users'
+# privacy configs → encrypted, private bucket. Restore: docs of the consumer (`ov restore … --on-conflict`).
+locals {
+  backup_enabled     = var.backup != null
+  backup_config_name = "openviking-backup-cli"
+  backup_cli_conf = local.backup_enabled ? jsonencode({
+    url     = "http://${local.name}.${var.namespace}.svc.cluster.local:1933"
+    api_key = "{{ .api_key | trim }}"
+    timeout = 3600
+  }) : ""
+}
+
+resource "kubernetes_manifest" "backup_cli_config" {
+  count = local.backup_enabled ? 1 : 0
+
+  manifest = {
+    apiVersion = "external-secrets.io/v1"
+    kind       = "ExternalSecret"
+    metadata   = { name = local.backup_config_name, namespace = kubernetes_namespace_v1.this.metadata[0].name }
+    spec = {
+      refreshInterval = "1h"
+      secretStoreRef  = { name = var.secret_store_name, kind = "ClusterSecretStore" }
+      target = {
+        name           = local.backup_config_name
+        creationPolicy = "Owner"
+        template       = { data = { "ovcli.conf" = local.backup_cli_conf } }
+      }
+      data = [{ secretKey = "api_key", remoteRef = { key = var.backup.api_key_kv_name, property = var.backup.api_key_property } }]
+    }
+  }
+}
+
+resource "kubernetes_service_account_v1" "backup" {
+  count = local.backup_enabled ? 1 : 0
+
+  metadata {
+    name      = "${local.name}-backup"
+    namespace = kubernetes_namespace_v1.this.metadata[0].name
+  }
+}
+
+resource "kubernetes_cron_job_v1" "backup" {
+  count = local.backup_enabled ? 1 : 0
+
+  metadata {
+    name      = "${local.name}-backup"
+    namespace = kubernetes_namespace_v1.this.metadata[0].name
+  }
+
+  spec {
+    schedule                      = var.backup.schedule
+    concurrency_policy            = "Forbid"
+    successful_jobs_history_limit = 3
+    failed_jobs_history_limit     = 3
+
+    job_template {
+      metadata {}
+      spec {
+        backoff_limit = 2
+
+        template {
+          metadata {}
+          spec {
+            service_account_name = kubernetes_service_account_v1.backup[0].metadata[0].name
+            restart_policy       = "Never"
+
+            init_container {
+              name    = "backup"
+              image   = var.image
+              command = ["sh", "-ec"]
+              args = [<<-EOT
+                ov backup /work/openviking --max-part-size 256MB ${var.backup.include_vectors ? "--include-vectors" : ""}
+                tar -C /work -cf /backup/openviking.tar openviking
+                rm -rf /work/openviking
+                ls -l /backup/openviking.tar
+              EOT
+              ]
+              env {
+                name  = "OPENVIKING_CLI_CONFIG_FILE"
+                value = "/etc/openviking-cli/ovcli.conf"
+              }
+              volume_mount {
+                name       = "cli-config"
+                mount_path = "/etc/openviking-cli"
+                read_only  = true
+              }
+              volume_mount {
+                name       = "work"
+                mount_path = "/work"
+              }
+              volume_mount {
+                name       = "backup"
+                mount_path = "/backup"
+              }
+              resources {
+                requests = try(var.backup_resources.backup.requests, null)
+                limits   = try(var.backup_resources.backup.limits, null)
+              }
+              security_context {
+                allow_privilege_escalation = false
+              }
+            }
+
+            container {
+              name    = "upload"
+              image   = var.backup.aws_cli_image
+              command = ["sh", "-ec"]
+              args = [<<-EOT
+                key="${var.backup.prefix}/openviking-$(date -u +%Y%m%dT%H%M%SZ).tar"
+                aws s3 cp --no-progress /backup/openviking.tar "s3://${var.backup.bucket}/$key"
+                echo "uploaded s3://${var.backup.bucket}/$key"
+              EOT
+              ]
+              env {
+                name  = "AWS_ROLE_ARN"
+                value = var.backup.role_arn
+              }
+              env {
+                name  = "AWS_WEB_IDENTITY_TOKEN_FILE"
+                value = "/var/run/secrets/aws/token"
+              }
+              env {
+                name  = "AWS_REGION"
+                value = var.backup.aws_region
+              }
+              env {
+                name  = "AWS_STS_REGIONAL_ENDPOINTS"
+                value = "regional"
+              }
+              volume_mount {
+                name       = "backup"
+                mount_path = "/backup"
+                read_only  = true
+              }
+              volume_mount {
+                name       = "aws-token"
+                mount_path = "/var/run/secrets/aws"
+                read_only  = true
+              }
+              resources {
+                requests = try(var.backup_resources.upload.requests, null)
+                limits   = try(var.backup_resources.upload.limits, null)
+              }
+              security_context {
+                allow_privilege_escalation = false
+              }
+            }
+
+            volume {
+              name = "cli-config"
+              secret {
+                secret_name = local.backup_config_name
+              }
+            }
+            volume {
+              name = "work"
+              empty_dir {}
+            }
+            volume {
+              name = "backup"
+              empty_dir {}
+            }
+            volume {
+              name = "aws-token"
+              projected {
+                sources {
+                  service_account_token {
+                    audience           = "sts.amazonaws.com"
+                    expiration_seconds = 3600
+                    path               = "token"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+
+  depends_on = [kubernetes_manifest.backup_cli_config]
 }
