@@ -132,6 +132,7 @@ variable "backup" {
     prefix           = optional(string, "openviking")
     aws_region       = optional(string, "eu-central-1")
     include_vectors  = optional(bool, false) # dense vectors in the package: faster restore with the same embedding
+    max_part_size    = optional(string)      # e.g. "256MB": multi-part package; needs a CLI that has --max-part-size (not v0.5.x)
   })
   default = null
 }
