@@ -2,7 +2,8 @@
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
   "description": "tofu-modules: OpenTofu providers (versions.tf), versions marked with # renovate: comments, GitHub Actions, pre-commit hooks, CI tools. PR titles decide the module releases: fix(deps) → patch release of every module the PR touches, ci(deps) → none.",
   "extends": [
-    "github>dreitier/shared-ci-components//renovate/default"
+    "github>dreitier/shared-ci-components//renovate/default",
+    "github>dreitier/shared-ci-components//renovate/automerge-patch"
   ],
   "schedule": [
     "* * * * 1"
