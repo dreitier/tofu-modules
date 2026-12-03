@@ -20,11 +20,29 @@ takes the API keys as values (→ state), hence this module.
 
 The root key is for administration only (Studio, users/keys) – clients use user keys.
 
+**Agents outside the VPN** (`oauth_enabled`, `public_hostname`): OpenViking's native OAuth 2.1 server (MCP
+authorization spec: protected resource metadata, dynamic client registration, PKCE) lets clients such as claude.ai
+connectors connect with a browser consent instead of a static key. The user confirms in the Studio with their own
+user key; the client gets opaque `ovat_` access tokens (1 h) and refresh tokens (30 d), stored hashed in
+`oauth.db` on the data PVC. The public Ingress routes only the OAuth, consent and MCP paths – REST and admin API stay
+internal. OAuth needs HTTPS on the issuer: with `public_hostname` that host is the issuer and
+`OPENVIKING_PUBLIC_BASE_URL`; API keys keep working on both hosts.
+
+**Backup** (`backup`): a CronJob runs OpenViking's logical full backup (`ov backup`: resources, all users'
+memories and sessions, agent space of the account) with the key of an ADMIN user of the account, tars the
+multi-part package and uploads it to S3 via IRSA (`PutObject` only; retention = the bucket's lifecycle rule).
+Not in the package: the account/user/key registry (users are re-registered with the same IDs and get new keys
+after a restore) and – depending on the version – ACLs; vectors only with `include_vectors`, otherwise
+recomputed on restore. Not an atomic snapshot. Restore into a clean instance: create the account with a restore
+admin, then `ov restore <dir> --on-conflict overwrite`.
+
 <!-- BEGIN_TF_DOCS -->
 ## Inputs
 
 | Name | Description | Type | Default | Required |
 | ---- | ----------- | ---- | ------- | :------: |
+| <a name="input_backup"></a> [backup](#input\_backup) | Nightly logical full backup to S3 via IRSA; null = no backup. The ADMIN key of a technical user of the account (e.g. user "backup") is created in OpenViking after the account exists and written to api\_key\_kv\_name by hand. | <pre>object({<br/>    bucket           = string<br/>    role_arn         = string # IRSA role for the service account openviking-backup (s3:PutObject on the bucket)<br/>    aws_cli_image    = string<br/>    api_key_kv_name  = string<br/>    api_key_property = optional(string, "api_key")<br/>    schedule         = optional(string, "30 2 * * *")<br/>    prefix           = optional(string, "openviking")<br/>    aws_region       = optional(string, "eu-central-1")<br/>    include_vectors  = optional(bool, false) # dense vectors in the package: faster restore with the same embedding<br/>  })</pre> | `null` | no |
+| <a name="input_backup_resources"></a> [backup\_resources](#input\_backup\_resources) | Requests/limits of the backup job's containers {backup, upload} | `any` | <pre>{<br/>  "backup": {<br/>    "limits": {<br/>      "memory": "1Gi"<br/>    },<br/>    "requests": {<br/>      "cpu": "50m",<br/>      "memory": "256Mi"<br/>    }<br/>  },<br/>  "upload": {<br/>    "limits": {<br/>      "memory": "512Mi"<br/>    },<br/>    "requests": {<br/>      "cpu": "20m",<br/>      "memory": "128Mi"<br/>    }<br/>  }<br/>}</pre> | no |
 | <a name="input_cluster_issuer"></a> [cluster\_issuer](#input\_cluster\_issuer) | cert-manager ClusterIssuer for the Ingress certificate; null = no tls section, TLS by the ingress controller's default certificate (wildcard) | `string` | `null` | no |
 | <a name="input_embedding"></a> [embedding](#input\_embedding) | Ollama embedding model. Changing model or dimension means re-indexing everything. | <pre>object({<br/>    model     = string<br/>    dimension = number<br/>  })</pre> | <pre>{<br/>  "dimension": 1024,<br/>  "model": "bge-m3"<br/>}</pre> | no |
 | <a name="input_hostname"></a> [hostname](#input\_hostname) | Internal hostname of the Ingress (API, Studio, MCP), e.g. openviking.intern.<domain> | `string` | n/a | yes |
@@ -32,9 +50,13 @@ The root key is for administration only (Studio, users/keys) – clients use use
 | <a name="input_ingress_class"></a> [ingress\_class](#input\_ingress\_class) | n/a | `string` | `"traefik-internal"` | no |
 | <a name="input_kube_config"></a> [kube\_config](#input\_kube\_config) | Kubeconfig of the cluster (output kube\_config of the cluster unit) | `string` | n/a | yes |
 | <a name="input_namespace"></a> [namespace](#input\_namespace) | n/a | `string` | `"openviking"` | no |
+| <a name="input_oauth_enabled"></a> [oauth\_enabled](#input\_oauth\_enabled) | Native OAuth 2.1 for MCP clients (Claude, ChatGPT, …): consent in the Studio with an existing user key. Needs HTTPS on the issuer (public\_hostname, else hostname) | `bool` | `false` | no |
 | <a name="input_ollama_image"></a> [ollama\_image](#input\_ollama\_image) | Ollama image incl. tag (embedding server, in-namespace, not exposed) | `string` | n/a | yes |
 | <a name="input_ollama_rolling_update"></a> [ollama\_rolling\_update](#input\_ollama\_rolling\_update) | Update Ollama new-pod-first (no embedding gap) – only with storage both pods can mount at once (e.g. nfs-csi); false = Recreate (block volumes) | `bool` | `false` | no |
 | <a name="input_ollama_storage_size"></a> [ollama\_storage\_size](#input\_ollama\_storage\_size) | n/a | `string` | `"5Gi"` | no |
+| <a name="input_public_cluster_issuer"></a> [public\_cluster\_issuer](#input\_public\_cluster\_issuer) | cert-manager ClusterIssuer of the public Ingress (http-01) | `string` | `"letsencrypt-prod"` | no |
+| <a name="input_public_hostname"></a> [public\_hostname](#input\_public\_hostname) | Public hostname for agents outside the VPN (only OAuth + MCP paths are routed, needs oauth\_enabled); null = internal only. Becomes the OAuth issuer and OPENVIKING\_PUBLIC\_BASE\_URL | `string` | `null` | no |
+| <a name="input_public_ingress_class"></a> [public\_ingress\_class](#input\_public\_ingress\_class) | n/a | `string` | `"traefik"` | no |
 | <a name="input_resources"></a> [resources](#input\_resources) | Kubernetes resources {openviking = {requests, limits}, ollama = {…}}; every container needs requests + a memory limit (Kyverno require-requests-limits) | `any` | <pre>{<br/>  "ollama": {<br/>    "limits": {<br/>      "memory": "4Gi"<br/>    },<br/>    "requests": {<br/>      "cpu": "250m",<br/>      "memory": "2Gi"<br/>    }<br/>  },<br/>  "openviking": {<br/>    "limits": {<br/>      "memory": "2Gi"<br/>    },<br/>    "requests": {<br/>      "cpu": "50m",<br/>      "memory": "512Mi"<br/>    }<br/>  }<br/>}</pre> | no |
 | <a name="input_root_api_key_kv_name"></a> [root\_api\_key\_kv\_name](#input\_root\_api\_key\_kv\_name) | KV path of the root API key in the secret store, e.g. k8s/prod/openviking (written by hand, without a trailing newline) | `string` | n/a | yes |
 | <a name="input_root_api_key_property"></a> [root\_api\_key\_property](#input\_root\_api\_key\_property) | n/a | `string` | `"root_api_key"` | no |

@@ -95,3 +95,52 @@ variable "resources" {
   }
   description = "Kubernetes resources {openviking = {requests, limits}, ollama = {…}}; every container needs requests + a memory limit (Kyverno require-requests-limits)"
 }
+
+variable "oauth_enabled" {
+  type        = bool
+  default     = false
+  description = "Native OAuth 2.1 for MCP clients (Claude, ChatGPT, …): consent in the Studio with an existing user key. Needs HTTPS on the issuer (public_hostname, else hostname)"
+}
+
+variable "public_hostname" {
+  type        = string
+  default     = null
+  description = "Public hostname for agents outside the VPN (only OAuth + MCP paths are routed, needs oauth_enabled); null = internal only. Becomes the OAuth issuer and OPENVIKING_PUBLIC_BASE_URL"
+}
+
+variable "public_ingress_class" {
+  type    = string
+  default = "traefik"
+}
+
+variable "public_cluster_issuer" {
+  type        = string
+  default     = "letsencrypt-prod"
+  description = "cert-manager ClusterIssuer of the public Ingress (http-01)"
+}
+
+# Nightly logical full backup to S3 via IRSA; null = no backup. The ADMIN key of a technical user of the account
+# (e.g. user "backup") is created in OpenViking after the account exists and written to api_key_kv_name by hand.
+variable "backup" {
+  type = object({
+    bucket           = string
+    role_arn         = string # IRSA role for the service account openviking-backup (s3:PutObject on the bucket)
+    aws_cli_image    = string
+    api_key_kv_name  = string
+    api_key_property = optional(string, "api_key")
+    schedule         = optional(string, "30 2 * * *")
+    prefix           = optional(string, "openviking")
+    aws_region       = optional(string, "eu-central-1")
+    include_vectors  = optional(bool, false) # dense vectors in the package: faster restore with the same embedding
+  })
+  default = null
+}
+
+variable "backup_resources" {
+  type = any
+  default = {
+    backup = { requests = { cpu = "50m", memory = "256Mi" }, limits = { memory = "1Gi" } }
+    upload = { requests = { cpu = "20m", memory = "128Mi" }, limits = { memory = "512Mi" } }
+  }
+  description = "Requests/limits of the backup job's containers {backup, upload}"
+}
