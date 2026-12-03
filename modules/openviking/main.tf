@@ -463,14 +463,22 @@ resource "kubernetes_ingress_v1" "public" {
 
 # --- Backup ----------------------------------------------------------------------------------------------
 # CronJob: the init container (OpenViking image, `ov` CLI) runs `ov backup` with the key of an ADMIN user of the
-# account (ovcli.conf rendered by an ExternalSecret) into an emptyDir – multi-part, so packages above the
-# single-file limit (256 MB) work – and tars the parts into one object; the second container uploads it to S3
-# via IRSA (role with PutObject only, retention = the bucket's lifecycle rule). Not an atomic snapshot: content
+# account (ovcli.conf rendered by an ExternalSecret) into an emptyDir – one .ovpack file, or with
+# var.backup.max_part_size a multi-part directory (newer versions reject single files above 256 MB; v0.5.x has
+# no --max-part-size) – and tars the result into one object (same object name either way); the second container
+# uploads it to S3 via IRSA (role with PutObject only, retention = the bucket's lifecycle rule). Not an atomic snapshot: content
 # written during the backup may come from different moments. The archive holds plaintext content incl. users'
 # privacy configs → encrypted, private bucket. Restore: docs of the consumer (`ov restore … --on-conflict`).
 locals {
   backup_enabled     = var.backup != null
   backup_config_name = "openviking-backup-cli"
+  # One file (v0.5.x CLI) or a multi-part directory (--max-part-size, newer CLIs)
+  backup_name   = try(var.backup.max_part_size, null) == null ? "openviking.ovpack" : "openviking"
+  backup_target = "/work/${local.backup_name}"
+  backup_flags = compact([
+    try(var.backup.max_part_size, null) == null ? "" : "--max-part-size ${var.backup.max_part_size}",
+    try(var.backup.include_vectors, false) ? "--include-vectors" : "",
+  ])
   backup_cli_conf = local.backup_enabled ? jsonencode({
     url     = "http://${local.name}.${var.namespace}.svc.cluster.local:1933"
     api_key = "{{ .api_key | trim }}"
@@ -537,9 +545,9 @@ resource "kubernetes_cron_job_v1" "backup" {
               image   = var.image
               command = ["sh", "-ec"]
               args = [<<-EOT
-                ov backup /work/openviking --max-part-size 256MB ${var.backup.include_vectors ? "--include-vectors" : ""}
-                tar -C /work -cf /backup/openviking.tar openviking
-                rm -rf /work/openviking
+                ov backup ${local.backup_target} ${join(" ", local.backup_flags)}
+                tar -C /work -cf /backup/openviking.tar ${local.backup_name}
+                rm -rf /work/${local.backup_name}
                 ls -l /backup/openviking.tar
               EOT
               ]
