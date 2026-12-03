@@ -29,12 +29,17 @@ resource "keycloak_openid_client" "tofu" {
 
 # Keycloak >= 26.8.2 only accepts Admin REST API tokens that carry the scope kc-admin-api (audience = the
 # realm's admin API URL) – without it every call is 401 although the roles are there. Upgrades assign it to
-# admin-cli/security-admin-console only. The list replaces the client's defaults: Keycloak's built-ins +
-# service_account (claims of service account tokens) + kc-admin-api.
-resource "keycloak_openid_client_default_scopes" "tofu" {
-  realm_id       = "master"
-  client_id      = keycloak_openid_client.tofu.id
-  default_scopes = ["acr", "basic", "email", "profile", "roles", "service_account", "web-origins", "kc-admin-api"]
+# admin-cli/security-admin-console only. Authoritative for the client's scopes: Keycloak's built-ins +
+# service_account (claims of service account tokens) + kc-admin-api. Destroying it would lock Tofu out.
+resource "keycloak_client_scope_assignments" "tofu" {
+  realm_id        = "master"
+  client_id       = keycloak_openid_client.tofu.id
+  default_scopes  = ["acr", "basic", "email", "profile", "roles", "service_account", "web-origins", "kc-admin-api"]
+  optional_scopes = local.client_optional_scopes
+
+  lifecycle {
+    prevent_destroy = true
+  }
 }
 
 resource "keycloak_openid_client_service_account_realm_role" "tofu_admin" {

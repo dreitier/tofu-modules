@@ -30,12 +30,13 @@ resource "keycloak_saml_client" "this" {
 }
 
 # Keycloak's default SAML scopes (role_list) would add a "Role" attribute – the SPs only need the NameID
-resource "keycloak_saml_client_default_scopes" "this" {
+resource "keycloak_client_scope_assignments" "saml" {
   for_each = var.saml_clients
 
-  realm_id       = keycloak_realm.this.id
-  client_id      = keycloak_saml_client.this[each.key].id
-  default_scopes = []
+  realm_id        = keycloak_realm.this.id
+  client_id       = keycloak_saml_client.this[each.key].id
+  default_scopes  = []
+  optional_scopes = []
 }
 
 check "client_keys" {
