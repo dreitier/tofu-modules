@@ -547,6 +547,11 @@ resource "kubernetes_cron_job_v1" "backup" {
                 name  = "OPENVIKING_CLI_CONFIG_FILE"
                 value = "/etc/openviking-cli/ovcli.conf"
               }
+              # Without a saved language the CLI stops before every command ("needs a display language")
+              env {
+                name  = "OPENVIKING_LANG"
+                value = "en"
+              }
               volume_mount {
                 name       = "cli-config"
                 mount_path = "/etc/openviking-cli"
