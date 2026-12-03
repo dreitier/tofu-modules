@@ -55,8 +55,8 @@ pre-commit run --all-files
 
 Needs `tofu`, `tflint` and `trivy` on PATH (versions: `.tool-versions`, `.github/workflows/ci.yml`). CI
 (`ci.yml`) runs the same hooks plus `tofu init -backend=false && tofu validate` (and `tofu test` where a module has
-`tests/*.tftest.hcl`) for the modules a PR changes. Dependencies: Renovate (`renovate.json`, workflow
-`renovate.yaml`, org-owned Renovate GitHub App like basement).
+`tests/*.tftest.hcl`) for the modules a PR changes. Dependencies: Renovate (`renovate.json` on top of the
+presets in dreitier/shared-ci-components; run centrally from dreitier/basement, PRs on Mondays).
 
 Rules for module code (from basement): no secrets in the state – credentials via `ephemeral` resources,
 generated secrets through write-only attributes (`*_wo`); stateful resources keep `prevent_destroy`.
