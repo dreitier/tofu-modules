@@ -203,6 +203,9 @@ resource "kubernetes_deployment_v1" "this" {
           }
           security_context {
             allow_privilege_escalation = false
+            # Explicit: the provider sends runAsNonRoot=false for an unset container field, which overrides the pod's
+            # true (Kyverno require-run-as-nonroot). null when off = unchanged
+            run_as_non_root = local.psc ? true : null
             dynamic "capabilities" {
               for_each = local.psc ? [1] : []
               content {
@@ -445,6 +448,7 @@ resource "kubernetes_deployment_v1" "ollama" {
             for_each = local.psc ? [1] : []
             content {
               allow_privilege_escalation = false
+              run_as_non_root            = true # see the server container
               capabilities {
                 drop = ["ALL"]
               }
@@ -664,6 +668,7 @@ resource "kubernetes_cron_job_v1" "backup" {
               }
               security_context {
                 allow_privilege_escalation = false
+                run_as_non_root            = local.psc ? true : null # see the server container
                 dynamic "capabilities" {
                   for_each = local.psc ? [1] : []
                   content {
@@ -720,6 +725,7 @@ resource "kubernetes_cron_job_v1" "backup" {
               }
               security_context {
                 allow_privilege_escalation = false
+                run_as_non_root            = local.psc ? true : null # see the server container
                 dynamic "capabilities" {
                   for_each = local.psc ? [1] : []
                   content {
