@@ -145,3 +145,18 @@ variable "backup_resources" {
   }
   description = "Requests/limits of the backup job's containers {backup, upload}"
 }
+
+# Pod Security "restricted" (e.g. Kyverno require-run-as-nonroot, disallow-capabilities-strict,
+# restrict-seccomp-strict). Off by default: the volumes must support fsGroup (block volumes do; check NFS first).
+# Turning it on moves Ollama's PVC mount to /ollama (models stay where they are) and gives the existing PVC files
+# the fsGroup once (OnRootMismatch).
+variable "security_context" {
+  type = object({
+    enabled      = optional(bool, false)
+    run_as_user  = optional(number, 10001)
+    run_as_group = optional(number, 10001)
+    fs_group     = optional(number, 10001)
+  })
+  default     = {}
+  description = "Non-root pods (all containers incl. Ollama and the backup job), seccomp RuntimeDefault, all capabilities dropped"
+}
