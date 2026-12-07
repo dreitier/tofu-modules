@@ -37,6 +37,13 @@ after a restore) and – depending on the version – ACLs; vectors only with `i
 recomputed on restore. Not an atomic snapshot. Restore into a clean instance: create the account with a restore
 admin, then `ov restore <dir> --on-conflict overwrite`.
 
+**Pod security** (`security_context.enabled`, off by default): every pod (server, Ollama, backup job) runs non-root
+(UID/GID 10001 by default) with seccomp `RuntimeDefault`, all capabilities dropped and no privilege escalation –
+Pod Security "restricted". The images default to root, so the module gives them writable homes: OpenViking's
+`/app/.openviking` (WORKDIR) on an emptyDir, Ollama's PVC mounted at `/ollama` with `OLLAMA_MODELS=/ollama/models`
+(the existing PVC layout is kept, no re-pull). `fsGroup` with `OnRootMismatch` hands existing root-owned PVC files
+to the group once – the volumes must support fsGroup (block volumes do; check NFS before turning it on).
+
 <!-- BEGIN_TF_DOCS -->
 ## Inputs
 
@@ -62,6 +69,7 @@ admin, then `ov restore <dir> --on-conflict overwrite`.
 | <a name="input_root_api_key_kv_name"></a> [root\_api\_key\_kv\_name](#input\_root\_api\_key\_kv\_name) | KV path of the root API key in the secret store, e.g. k8s/prod/openviking (written by hand, without a trailing newline) | `string` | n/a | yes |
 | <a name="input_root_api_key_property"></a> [root\_api\_key\_property](#input\_root\_api\_key\_property) | n/a | `string` | `"root_api_key"` | no |
 | <a name="input_secret_store_name"></a> [secret\_store\_name](#input\_secret\_store\_name) | ClusterSecretStore (External Secrets) the root API key comes from | `string` | `"openbao"` | no |
+| <a name="input_security_context"></a> [security\_context](#input\_security\_context) | Non-root pods (all containers incl. Ollama and the backup job), seccomp RuntimeDefault, all capabilities dropped | <pre>object({<br/>    enabled      = optional(bool, false)<br/>    run_as_user  = optional(number, 10001)<br/>    run_as_group = optional(number, 10001)<br/>    fs_group     = optional(number, 10001)<br/>  })</pre> | `{}` | no |
 | <a name="input_storage_class_name"></a> [storage\_class\_name](#input\_storage\_class\_name) | StorageClass of both PVCs; null = the cluster's default class. Can't be changed on an existing PVC (prevent\_destroy) | `string` | `null` | no |
 | <a name="input_storage_size"></a> [storage\_size](#input\_storage\_size) | n/a | `string` | `"10Gi"` | no |
 

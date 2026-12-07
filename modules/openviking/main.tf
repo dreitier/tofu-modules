@@ -10,6 +10,8 @@
 # registration, PKCE; consent in the Studio with the user's API key, opaque ovat_ tokens in {workspace}/oauth.db).
 # Optional (var.public_hostname): a second Ingress on the public class with ONLY the OAuth and MCP paths, for
 # agents running outside the VPN (claude.ai connectors, cloud agents); the issuer is then the public host.
+# Optional (var.security_context): Pod Security "restricted" – non-root, seccomp RuntimeDefault, no capabilities;
+# writable HOME on emptyDirs, Ollama's models under /ollama (existing PVC layout kept via OLLAMA_MODELS).
 # Optional (var.backup): nightly logical full backup (`ov backup`, OVPack: resources, all users' memories and
 # sessions, agent space – not the account/user/key registry) by a CronJob → S3 via IRSA (PutObject only).
 
@@ -24,6 +26,11 @@ locals {
   ollama_name   = "ollama"
   ollama_labels = { "app.kubernetes.io/name" = local.ollama_name }
   ollama_url    = "http://${local.ollama_name}.${var.namespace}.svc.cluster.local:11434"
+
+  # Pod security (var.security_context): non-root needs writable homes – the images use root-owned /app and /root
+  psc         = var.security_context.enabled
+  home_dir    = "/app/.openviking" # OpenViking's WORKDIR (relative paths), emptyDir when non-root
+  ollama_home = local.psc ? "/ollama" : "/root/.ollama"
 
   # Public origin: OAuth issuer, WWW-Authenticate resource_metadata, MCP upload URLs
   public_base_url = "https://${coalesce(var.public_hostname, var.hostname)}"
@@ -162,6 +169,13 @@ resource "kubernetes_deployment_v1" "this" {
             name  = "OPENVIKING_PUBLIC_BASE_URL"
             value = local.public_base_url
           }
+          dynamic "env" {
+            for_each = local.psc ? [local.home_dir] : []
+            content {
+              name  = "HOME"
+              value = env.value
+            }
+          }
 
           liveness_probe {
             http_get {
@@ -189,6 +203,12 @@ resource "kubernetes_deployment_v1" "this" {
           }
           security_context {
             allow_privilege_escalation = false
+            dynamic "capabilities" {
+              for_each = local.psc ? [1] : []
+              content {
+                drop = ["ALL"]
+              }
+            }
           }
 
           volume_mount {
@@ -203,6 +223,13 @@ resource "kubernetes_deployment_v1" "this" {
           volume_mount {
             name       = "queue"
             mount_path = local.queue_dir
+          }
+          dynamic "volume_mount" {
+            for_each = local.psc ? [1] : []
+            content {
+              name       = "home"
+              mount_path = local.home_dir
+            }
           }
         }
 
@@ -221,6 +248,27 @@ resource "kubernetes_deployment_v1" "this" {
         volume {
           name = "queue"
           empty_dir {}
+        }
+        dynamic "volume" {
+          for_each = local.psc ? [1] : []
+          content {
+            name = "home"
+            empty_dir {}
+          }
+        }
+        # var.security_context: non-root (the images default to root), seccomp RuntimeDefault, fsGroup for the PVCs
+        dynamic "security_context" {
+          for_each = local.psc ? [1] : []
+          content {
+            run_as_non_root        = true
+            run_as_user            = tostring(var.security_context.run_as_user)
+            run_as_group           = tostring(var.security_context.run_as_group)
+            fs_group               = tostring(var.security_context.fs_group)
+            fs_group_change_policy = "OnRootMismatch" # chgrp existing (root-owned) files once, not on every start
+            seccomp_profile {
+              type = "RuntimeDefault"
+            }
+          }
         }
       }
     }
@@ -360,6 +408,15 @@ resource "kubernetes_deployment_v1" "ollama" {
             name  = "OLLAMA_KEEP_ALIVE"
             value = "-1"
           }
+          # Non-root: HOME (key pair) and the models on the PVC under /ollama; the PVC's existing layout (models/ at
+          # its root, from the old mount at /root/.ollama) is kept → no re-pull
+          dynamic "env" {
+            for_each = { for k, v in { HOME = local.ollama_home, OLLAMA_MODELS = "${local.ollama_home}/models" } : k => v if local.psc }
+            content {
+              name  = env.key
+              value = env.value
+            }
+          }
           port {
             name           = "http"
             container_port = 11434
@@ -384,15 +441,38 @@ resource "kubernetes_deployment_v1" "ollama" {
             requests = try(var.resources.ollama.requests, null)
             limits   = try(var.resources.ollama.limits, null)
           }
+          dynamic "security_context" {
+            for_each = local.psc ? [1] : []
+            content {
+              allow_privilege_escalation = false
+              capabilities {
+                drop = ["ALL"]
+              }
+            }
+          }
           volume_mount {
             name       = "models"
-            mount_path = "/root/.ollama"
+            mount_path = local.ollama_home
           }
         }
         volume {
           name = "models"
           persistent_volume_claim {
             claim_name = kubernetes_persistent_volume_claim_v1.ollama.metadata[0].name
+          }
+        }
+        # var.security_context: non-root (the images default to root), seccomp RuntimeDefault, fsGroup for the PVCs
+        dynamic "security_context" {
+          for_each = local.psc ? [1] : []
+          content {
+            run_as_non_root        = true
+            run_as_user            = tostring(var.security_context.run_as_user)
+            run_as_group           = tostring(var.security_context.run_as_group)
+            fs_group               = tostring(var.security_context.fs_group)
+            fs_group_change_policy = "OnRootMismatch" # chgrp existing (root-owned) files once, not on every start
+            seccomp_profile {
+              type = "RuntimeDefault"
+            }
           }
         }
       }
@@ -560,6 +640,11 @@ resource "kubernetes_cron_job_v1" "backup" {
                 name  = "OPENVIKING_LANG"
                 value = "en"
               }
+              # Writable HOME for the CLI (the image's /app is root-owned; matters when non-root)
+              env {
+                name  = "HOME"
+                value = "/work"
+              }
               volume_mount {
                 name       = "cli-config"
                 mount_path = "/etc/openviking-cli"
@@ -579,6 +664,12 @@ resource "kubernetes_cron_job_v1" "backup" {
               }
               security_context {
                 allow_privilege_escalation = false
+                dynamic "capabilities" {
+                  for_each = local.psc ? [1] : []
+                  content {
+                    drop = ["ALL"]
+                  }
+                }
               }
             }
 
@@ -608,6 +699,11 @@ resource "kubernetes_cron_job_v1" "backup" {
                 name  = "AWS_STS_REGIONAL_ENDPOINTS"
                 value = "regional"
               }
+              # Writable HOME for the AWS CLI cache (/root is not writable when non-root)
+              env {
+                name  = "HOME"
+                value = "/tmp"
+              }
               volume_mount {
                 name       = "backup"
                 mount_path = "/backup"
@@ -624,6 +720,12 @@ resource "kubernetes_cron_job_v1" "backup" {
               }
               security_context {
                 allow_privilege_escalation = false
+                dynamic "capabilities" {
+                  for_each = local.psc ? [1] : []
+                  content {
+                    drop = ["ALL"]
+                  }
+                }
               }
             }
 
@@ -640,6 +742,19 @@ resource "kubernetes_cron_job_v1" "backup" {
             volume {
               name = "backup"
               empty_dir {}
+            }
+            dynamic "security_context" {
+              for_each = local.psc ? [1] : []
+              content {
+                run_as_non_root        = true
+                run_as_user            = tostring(var.security_context.run_as_user)
+                run_as_group           = tostring(var.security_context.run_as_group)
+                fs_group               = tostring(var.security_context.fs_group)
+                fs_group_change_policy = "OnRootMismatch"
+                seccomp_profile {
+                  type = "RuntimeDefault"
+                }
+              }
             }
             volume {
               name = "aws-token"
