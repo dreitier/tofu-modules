@@ -27,7 +27,7 @@ first start against an empty database; afterwards config/keycloak manages users.
 | <a name="input_extra_providers"></a> [extra\_providers](#input\_extra\_providers) | Keycloak extensions (provider JARs), pinned by checksum | <pre>list(object({<br/>    name   = string # file name without .jar<br/>    url    = string<br/>    sha256 = string<br/>  }))</pre> | `[]` | no |
 | <a name="input_hostname"></a> [hostname](#input\_hostname) | Public hostname of the IdP | `string` | n/a | yes |
 | <a name="input_ingress_class"></a> [ingress\_class](#input\_ingress\_class) | Public IngressClass (platform/traefik-public) | `string` | `"traefik"` | no |
-| <a name="input_init_image"></a> [init\_image](#input\_init\_image) | Image of the init container that downloads the provider JARs (wget, sha256sum) | `string` | `"alpine:3.24"` | no |
+| <a name="input_init_image"></a> [init\_image](#input\_init\_image) | Image of the init container that downloads the provider JARs (wget, sha256sum) | `string` | `"alpine:3.25"` | no |
 | <a name="input_init_resources"></a> [init\_resources](#input\_init\_resources) | Init container that downloads the extra providers – every container needs requests + a memory limit (Kyverno require-requests-limits); sized from the 7-day maxima in Prometheus (2026-11-18) | `any` | <pre>{<br/>  "limits": {<br/>    "memory": "64Mi"<br/>  },<br/>  "requests": {<br/>    "cpu": "10m",<br/>    "memory": "16Mi"<br/>  }<br/>}</pre> | no |
 | <a name="input_keycloak_version"></a> [keycloak\_version](#input\_keycloak\_version) | n/a | `string` | n/a | yes |
 | <a name="input_kube_config"></a> [kube\_config](#input\_kube\_config) | Kubeconfig of the cluster (output kube\_config of the cluster unit) | `string` | n/a | yes |

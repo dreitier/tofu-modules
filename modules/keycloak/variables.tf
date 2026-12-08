@@ -106,7 +106,7 @@ variable "extra_providers" {
 variable "init_image" {
   type = string
   # renovate: datasource=docker depName=alpine
-  default     = "alpine:3.24"
+  default     = "alpine:3.25"
   description = "Image of the init container that downloads the provider JARs (wget, sha256sum)"
 }
 
