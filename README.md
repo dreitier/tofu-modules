@@ -57,6 +57,9 @@ Needs `tofu`, `tflint` and `trivy` on PATH (versions: `.tool-versions`, `.github
 (`ci.yml`) runs the same hooks plus `tofu init -backend=false && tofu validate` (and `tofu test` where a module has
 `tests/*.tftest.hcl`) for the modules a PR changes. Dependencies: Renovate (`renovate.json` on top of the
 presets in dreitier/shared-ci-components; run centrally from dreitier/basement, PRs on Mondays).
+Renovate regenerates the module READMEs itself after an update inside `modules/` (`postUpgradeTasks` →
+`.github/scripts/renovate-post-upgrade.sh`, terraform-docs at the rev of the pre-commit hook), so a bumped
+variable default doesn't fail the terraform-docs hook.
 
 Rules for module code (from basement): no secrets in the state – credentials via `ephemeral` resources,
 generated secrets through write-only attributes (`*_wo`); stateful resources keep `prevent_destroy`.
