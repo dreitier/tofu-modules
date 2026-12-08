@@ -45,6 +45,21 @@
       "semanticCommitScope": "deps"
     },
     {
+      "description": "Updates inside a module can change what terraform-docs renders (variable defaults with a # renovate: comment): regenerate the READMEs in the same commit, otherwise the pre-commit check of the PR fails. The command must be allowed by the central run (RENOVATE_ALLOWED_COMMANDS in dreitier/basement)",
+      "matchFileNames": [
+        "modules/**"
+      ],
+      "postUpgradeTasks": {
+        "commands": [
+          ".github/scripts/renovate-post-upgrade.sh"
+        ],
+        "fileFilters": [
+          "modules/**/README.md"
+        ],
+        "executionMode": "branch"
+      }
+    },
+    {
       "description": "Providers: minor/patch together",
       "matchManagers": [
         "terraform"
