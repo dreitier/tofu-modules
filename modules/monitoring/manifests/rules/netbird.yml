@@ -1,0 +1,29 @@
+# NetBird client of a routing peer (e.g. the gateway), from the client's local metrics endpoint
+# (Ansible role dreitier.linux.netbird_client, netbird_client_local_metrics) scraped by Alloy on the host as
+# job "netbird". A disconnected routing peer means no new VPN connections into the private network.
+groups:
+  - name: NetBird
+    rules:
+      - alert: NetBirdClientDisconnected
+        expr: netbird_management_connected{job="netbird"} == 0 or netbird_signal_connected{job="netbird"} == 0
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: 'NetBird client on {{ $labels.instance }} lost the management or signal connection'
+          description: >-
+            Without management the peer gets no updates of peers, routes and policies; without signal no new
+            peer connections are negotiated – VPN users can't reach the private network through this routing peer.
+            On the host: `netbird status -d` and `journalctl -u netbird`; server side: apps/netbird pods.
+      # up == 0: the client stopped or the endpoint is off (netbird_client_local_metrics); the whole host or
+      # Alloy gone is caught by the host's other metrics (HostUpdateMetricsStale)
+      - alert: NetBirdClientMetricsMissing
+        expr: up{job="netbird"} == 0
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: 'No metrics from the NetBird client on {{ $labels.instance }}'
+          description: >-
+            The client's local endpoint doesn't answer: `systemctl status netbird`, `netbird status` on the host.
+            If the client runs, the endpoint is off – rerun the Ansible role netbird_client.

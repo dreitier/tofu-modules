@@ -1,0 +1,53 @@
+# promtool test rules modules/monitoring/manifests/rules/tests/netbird_test.yml
+# (outside rules/*.yml, so it isn't deployed as PrometheusRule)
+rule_files:
+  - ../netbird.yml
+
+evaluation_interval: 1m
+
+tests:
+  # signal lost for 15 minutes → NetBirdClientDisconnected after 10; management stays connected
+  - interval: 1m
+    input_series:
+      - series: 'netbird_management_connected{cluster="gateway", instance="prod-gateway", job="netbird"}'
+        values: '1x30'
+      - series: 'netbird_signal_connected{cluster="gateway", instance="prod-gateway", job="netbird"}'
+        values: '1x5 0x15 1x10'
+    alert_rule_test:
+      - eval_time: 14m
+        alertname: NetBirdClientDisconnected
+        exp_alerts: []
+      - eval_time: 17m
+        alertname: NetBirdClientDisconnected
+        exp_alerts:
+          - exp_labels: {severity: warning, cluster: gateway, instance: prod-gateway, job: netbird}
+            exp_annotations:
+              summary: 'NetBird client on prod-gateway lost the management or signal connection'
+              description: >-
+                Without management the peer gets no updates of peers, routes and policies; without signal no new
+                peer connections are negotiated – VPN users can't reach the private network through this routing peer.
+                On the host: `netbird status -d` and `journalctl -u netbird`; server side: apps/netbird pods.
+      - eval_time: 25m
+        alertname: NetBirdClientDisconnected
+        exp_alerts: []
+
+  # endpoint not answering → NetBirdClientMetricsMissing after 15 minutes; other jobs don't count
+  - interval: 1m
+    input_series:
+      - series: 'up{cluster="gateway", instance="prod-gateway", job="netbird"}'
+        values: '0x20'
+      - series: 'up{cluster="gateway", instance="prod-gateway", job="node-exporter"}'
+        values: '0x20'
+    alert_rule_test:
+      - eval_time: 14m
+        alertname: NetBirdClientMetricsMissing
+        exp_alerts: []
+      - eval_time: 16m
+        alertname: NetBirdClientMetricsMissing
+        exp_alerts:
+          - exp_labels: {severity: warning, cluster: gateway, instance: prod-gateway, job: netbird}
+            exp_annotations:
+              summary: 'No metrics from the NetBird client on prod-gateway'
+              description: >-
+                The client's local endpoint doesn't answer: `systemctl status netbird`, `netbird status` on the host.
+                If the client runs, the endpoint is off – rerun the Ansible role netbird_client.
