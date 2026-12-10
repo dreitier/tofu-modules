@@ -1,8 +1,9 @@
 # OpenViking (context database for AI agents): one server pod, API + Web Studio (/studio) + MCP (/mcp) on
 # port 1933, internal only (Ingress on the internal ingress class). TLS either by cert-manager (var.cluster_issuer)
 # or by the ingress controller's default certificate (cluster_issuer = null, e.g. a wildcard *.intern.<domain>).
-# Fully local: embeddings from an Ollama pod in the same namespace (not exposed), no VLM (optional – L0/L1
-# summaries are then built from the content directly; a local LLM on CPU-only workers would be too slow).
+# Embeddings fully local: an Ollama pod in the same namespace (not exposed). VLM optional (var.vlm, e.g. Claude via
+# LiteLLM): without one there are no L0/L1 summaries (abstracts/overviews) – a local LLM on CPU-only workers would be
+# too slow. With one, document and session content goes to that provider.
 # ov.conf is rendered by an ExternalSecret from OpenBao/Vault (root API key) – no secret in the state.
 # Data (AGFS file store + local vector DB) on a PVC (prevent_destroy); the SQLite task queue on an emptyDir
 # (SQLite on NFS is unreliable – pending indexing tasks are lost on a restart, the stored data is not).
@@ -80,7 +81,27 @@ locals {
     }
     }, var.oauth_enabled ? {
     oauth = { enabled = true, issuer = local.public_base_url }
-  } : {}))
+    } : {}, var.vlm == null ? {} : {
+    # L0/L1 summaries, memory extraction from sessions and – without a dedicated query_planner – the planning step of
+    # `search` with session context. The key comes from the secret store like the root key (no secret in the state)
+    # Optional fields only when set (null breaks fields with a default, e.g. max_concurrent)
+    vlm = merge(
+      {
+        provider       = var.vlm.provider
+        model          = var.vlm.model
+        api_key        = "{{ .vlm_api_key | trim }}"
+        max_concurrent = var.vlm.max_concurrent
+      },
+      var.vlm.api_base == null ? {} : { api_base = var.vlm.api_base },
+      var.vlm.max_tokens == null ? {} : { max_tokens = var.vlm.max_tokens },
+      var.vlm.timeout == null ? {} : { timeout = var.vlm.timeout },
+    )
+  }))
+
+  config_secret_data = concat(
+    [{ secretKey = "root_api_key", remoteRef = { key = var.root_api_key_kv_name, property = var.root_api_key_property } }],
+    var.vlm == null ? [] : [{ secretKey = "vlm_api_key", remoteRef = { key = var.vlm.api_key_kv_name, property = var.vlm.api_key_property } }],
+  )
 }
 
 resource "kubernetes_namespace_v1" "this" {
@@ -102,7 +123,7 @@ resource "kubernetes_manifest" "config" {
         creationPolicy = "Owner"
         template       = { data = { "ov.conf" = local.ov_conf } }
       }
-      data = [{ secretKey = "root_api_key", remoteRef = { key = var.root_api_key_kv_name, property = var.root_api_key_property } }]
+      data = local.config_secret_data
     }
   }
 }

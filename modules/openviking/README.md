@@ -6,8 +6,14 @@ skills) with API, Web Studio (`/studio`) and MCP endpoint (`/mcp`) on one intern
 takes the API keys as values (→ state), hence this module.
 
 - **Embeddings fully local:** an Ollama pod in the same namespace (ClusterIP only), model `bge-m3` by default
-  (multilingual, 1024 dimensions), pulled on start onto its own PVC and kept loaded. No VLM – L0/L1 summaries are
-  built from the content directly. Changing model or dimension means re-indexing everything.
+  (multilingual, 1024 dimensions), pulled on start onto its own PVC and kept loaded. Changing model or dimension
+  means re-indexing everything.
+- **VLM optional** (`vlm`, default none): an LLM for the L0/L1 summaries (file abstracts, directory overviews),
+  memory extraction from sessions and the planning step of `search` with session context – e.g. Claude Haiku via
+  LiteLLM (`model = "anthropic/claude-haiku-4-5"`). The API key comes from the secret store like the root key.
+  Without a VLM the summaries stay empty and retrieval works on the content vectors only. **With a VLM, document
+  and session content goes to the provider** – only for instances without customer data. Existing content gets
+  summaries only after a re-index (`ov reindex <uri> --mode semantic_and_vectors`) or re-adding it.
 - **Config:** `ov.conf` is rendered by the ExternalSecret `openviking-config` from the secret store
   (`root_api_key_kv_name`, property `root_api_key`) – no secret in the state. Write the key without a trailing
   newline (`printf '%s' "$KEY" | bao kv put <path> root_api_key=-`); the template trims it anyway.
@@ -74,6 +80,7 @@ to the group once – the volumes must support fsGroup (block volumes do; check 
 | <a name="input_security_context"></a> [security\_context](#input\_security\_context) | Non-root pods (all containers incl. Ollama and the backup job), seccomp RuntimeDefault, all capabilities dropped | <pre>object({<br/>    enabled      = optional(bool, false)<br/>    run_as_user  = optional(number, 10001)<br/>    run_as_group = optional(number, 10001)<br/>    fs_group     = optional(number, 10001)<br/>  })</pre> | `{}` | no |
 | <a name="input_storage_class_name"></a> [storage\_class\_name](#input\_storage\_class\_name) | StorageClass of both PVCs; null = the cluster's default class. Can't be changed on an existing PVC (prevent\_destroy) | `string` | `null` | no |
 | <a name="input_storage_size"></a> [storage\_size](#input\_storage\_size) | n/a | `string` | `"10Gi"` | no |
+| <a name="input_vlm"></a> [vlm](#input\_vlm) | Vision/language model for L0/L1 summaries and memory extraction; null = none (summaries stay empty, retrieval works on the content vectors). Document and session content is sent to the provider – only for instances without customer data. The provider API key is written by hand to api\_key\_kv\_name (without a trailing newline); a key rotation needs a restart of the openviking Deployment (the pod reads ov.conf at start). | <pre>object({<br/>    provider         = optional(string, "litellm")<br/>    model            = string # e.g. "anthropic/claude-haiku-4-5" (LiteLLM route)<br/>    api_key_kv_name  = string<br/>    api_key_property = optional(string, "api_key")<br/>    api_base         = optional(string)<br/>    max_concurrent   = optional(number, 4) # upstream default 32 – far above a small tier's rate limit<br/>    max_tokens       = optional(number)<br/>    timeout          = optional(number)<br/>  })</pre> | `null` | no |
 
 ## Outputs
 

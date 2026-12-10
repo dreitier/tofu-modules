@@ -119,6 +119,24 @@ variable "public_cluster_issuer" {
   description = "cert-manager ClusterIssuer of the public Ingress (http-01)"
 }
 
+# Vision/language model for L0/L1 summaries and memory extraction; null = none (summaries stay empty, retrieval works
+# on the content vectors). Document and session content is sent to the provider – only for instances without
+# customer data. The provider API key is written by hand to api_key_kv_name (without a trailing newline); a key
+# rotation needs a restart of the openviking Deployment (the pod reads ov.conf at start).
+variable "vlm" {
+  type = object({
+    provider         = optional(string, "litellm")
+    model            = string # e.g. "anthropic/claude-haiku-4-5" (LiteLLM route)
+    api_key_kv_name  = string
+    api_key_property = optional(string, "api_key")
+    api_base         = optional(string)
+    max_concurrent   = optional(number, 4) # upstream default 32 – far above a small tier's rate limit
+    max_tokens       = optional(number)
+    timeout          = optional(number)
+  })
+  default = null
+}
+
 # Nightly logical full backup to S3 via IRSA; null = no backup. The ADMIN key of a technical user of the account
 # (e.g. user "backup") is created in OpenViking after the account exists and written to api_key_kv_name by hand.
 variable "backup" {
