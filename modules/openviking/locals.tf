@@ -21,4 +21,8 @@ locals {
     "cert-manager.io/private-key-algorithm" = var.private_key.algorithm
     "cert-manager.io/private-key-size"      = tostring(var.private_key.size)
   }
+  public_private_key_annotations = {
+    "cert-manager.io/private-key-algorithm" = var.public_private_key.algorithm
+    "cert-manager.io/private-key-size"      = tostring(var.public_private_key.size)
+  }
 }

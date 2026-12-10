@@ -168,10 +168,25 @@ variable "private_key" {
   })
   default     = {}
   nullable    = false
-  description = "Private key of the TLS certificate issued by cert-manager (RSA, ECDSA or Ed25519; size is ignored for Ed25519)"
+  description = "Private key of the TLS certificate of the internal Ingress (cluster_issuer) issued by cert-manager (RSA, ECDSA or Ed25519; size is ignored for Ed25519)"
 
   validation {
     condition     = contains(["RSA", "ECDSA", "Ed25519"], var.private_key.algorithm)
     error_message = "private_key.algorithm must be RSA, ECDSA or Ed25519."
+  }
+}
+
+variable "public_private_key" {
+  type = object({
+    algorithm = optional(string, "ECDSA")
+    size      = optional(number, 384)
+  })
+  default     = {}
+  nullable    = false
+  description = "Private key of the TLS certificate of the public Ingress (public_cluster_issuer), separate from private_key because an internal CA may not accept the same key type"
+
+  validation {
+    condition     = contains(["RSA", "ECDSA", "Ed25519"], var.public_private_key.algorithm)
+    error_message = "public_private_key.algorithm must be RSA, ECDSA or Ed25519."
   }
 }
