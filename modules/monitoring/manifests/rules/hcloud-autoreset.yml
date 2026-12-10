@@ -1,0 +1,50 @@
+# Automatic hard reset of hung Hetzner Cloud servers (Ansible role hcloud_autoreset of dreitier/ansible-roles;
+# dreitier/basement docs/os-maintenance.md). A reset means a server hung – e.g. a VM that never restarted after the
+# shutdown of a reboot – worth knowing although it fixed itself. The other alerts catch a watchdog that silently
+# stopped watching. No absent() rule: clusters without the role (tg-env) would fire it.
+groups:
+  - name: HcloudAutoReset
+    rules:
+      # Every server of the selector has a series from the first run on (value 0), so the first reset is an increase.
+      # While it fires, kured postpones its reboots (alert outside its filter) – no further reboots right after a hang.
+      - alert: HcloudAutoResetTriggered
+        expr: increase(hcloud_autoreset_resets_total[1h]) > 0
+        labels:
+          severity: warning
+        annotations:
+          summary: 'Hetzner server {{ $labels.server }} hung and was reset automatically'
+          description: >-
+            {{ $labels.instance }} reset {{ $labels.server }}: the API said "running" while SSH was unreachable
+            for 15 minutes. Check that the node is back (kubectl get nodes, uncordon after a kured reboot) and look
+            at the end of the previous boot on the server (journalctl -b -1 -e, last -x). Repeated resets of the
+            same server: not a one-off – open a Hetzner ticket or replace the server.
+      - alert: HcloudAutoResetNotRunning
+        expr: time() - hcloud_autoreset_last_run_timestamp_seconds > 600
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: 'hcloud-autoreset on {{ $labels.instance }} has not run for {{ $value | humanizeDuration }}'
+          description: >-
+            Hung servers are not reset meanwhile. systemctl status hcloud-autoreset.timer hcloud-autoreset.service,
+            journalctl -u hcloud-autoreset.
+      - alert: HcloudAutoResetApiDown
+        expr: hcloud_autoreset_api_up == 0
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: 'hcloud-autoreset on {{ $labels.instance }} cannot reach the Hetzner Cloud API'
+          description: >-
+            Token revoked or expired (401 in journalctl -u hcloud-autoreset), no egress (gateway NAT) or a Hetzner API
+            outage. Hung servers are not reset meanwhile.
+      - alert: HcloudAutoResetPaused
+        expr: hcloud_autoreset_disabled == 1 or hcloud_autoreset_dry_run == 1
+        for: 24h
+        labels:
+          severity: warning
+        annotations:
+          summary: 'hcloud-autoreset on {{ $labels.instance }} only logs resets for more than a day'
+          description: >-
+            /etc/hcloud-autoreset/disabled exists or hcloud_autoreset_dry_run is true – hung servers stay hung.
+            Remove the file or switch the dry run off (inventory, then the playbook).
