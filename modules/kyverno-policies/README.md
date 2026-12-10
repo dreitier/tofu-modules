@@ -5,6 +5,7 @@ Kyverno policies (CRs) – the engine and its CRDs come from security/kyverno (m
 - Pod Security Standards from the upstream kyverno-policies chart (CEL ValidatingPolicies, baseline + restricted)
 - own ValidatingPolicies (customPolicies of the same chart): no :latest/untagged images, resource requests,
   cert-manager Certificates with ECDSA P-384 keys
+- PolicyExceptions (input policy_exceptions) in the Kyverno namespace – modules/kyverno accepts them only there
 
 Everything starts in Audit with failurePolicy Ignore: violations only end up in PolicyReports, nothing is
 blocked and a Kyverno outage never blocks pod creation. Switch single policies to Enforce via
@@ -23,6 +24,7 @@ blocked and a Kyverno outage never blocks pod creation. Switch single policies t
 | <a name="input_kube_config"></a> [kube\_config](#input\_kube\_config) | Kubeconfig of the cluster (output kube\_config of the cluster unit) | `string` | n/a | yes |
 | <a name="input_namespace"></a> [namespace](#input\_namespace) | Namespace of the Helm release (the policies themselves are cluster-scoped) – the Kyverno namespace | `string` | `"kyverno"` | no |
 | <a name="input_pod_security_standard"></a> [pod\_security\_standard](#input\_pod\_security\_standard) | baseline, restricted (= baseline + restricted) or custom | `string` | `"restricted"` | no |
+| <a name="input_policy_exceptions"></a> [policy\_exceptions](#input\_policy\_exceptions) | PolicyExceptions (policies.kyverno.io/v1) in the Kyverno namespace, key = name. expression is a CEL matchCondition on the object and has to name the namespace itself (the exception lives in the Kyverno namespace) | <pre>map(object({<br/>    description = string<br/>    policies    = list(string)<br/>    policy_kind = optional(string, "ValidatingPolicy")<br/>    expression  = string<br/>  }))</pre> | `{}` | no |
 
 ## Outputs
 

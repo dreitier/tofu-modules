@@ -4,6 +4,8 @@
 # - own ValidatingPolicies (customPolicies of the same chart): no :latest/untagged images, resource requests,
 #   cert-manager Certificates with ECDSA P-384 keys
 #
+# - PolicyExceptions (input policy_exceptions) in the Kyverno namespace – modules/kyverno accepts them only there
+#
 # Everything starts in Audit with failurePolicy Ignore: violations only end up in PolicyReports, nothing is
 # blocked and a Kyverno outage never blocks pod creation. Switch single policies to Enforce via
 # `enforce_policies` once their reports are clean (exceptions first). See docs/kyverno.md.
@@ -123,4 +125,24 @@ resource "helm_release" "this" {
       }
     }]
   })]
+}
+
+resource "kubernetes_manifest" "policy_exception" {
+  for_each = var.policy_exceptions
+
+  manifest = {
+    apiVersion = "policies.kyverno.io/v1"
+    kind       = "PolicyException"
+    metadata = {
+      name        = each.key
+      namespace   = var.namespace
+      annotations = { "policies.kyverno.io/description" = each.value.description }
+    }
+    spec = {
+      policyRefs      = [for p in each.value.policies : { name = p, kind = each.value.policy_kind }]
+      matchConditions = [{ name = each.key, expression = each.value.expression }]
+    }
+  }
+
+  depends_on = [helm_release.this]
 }
