@@ -507,7 +507,7 @@ resource "kubernetes_ingress_v1" "public" {
   metadata {
     name        = "${local.name}-public"
     namespace   = kubernetes_namespace_v1.this.metadata[0].name
-    annotations = merge({ "cert-manager.io/cluster-issuer" = var.public_cluster_issuer }, local.private_key_annotations)
+    annotations = merge({ "cert-manager.io/cluster-issuer" = var.public_cluster_issuer }, local.public_private_key_annotations)
   }
   spec {
     ingress_class_name = var.public_ingress_class
