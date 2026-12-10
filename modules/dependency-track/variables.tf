@@ -117,14 +117,22 @@ variable "monitoring_enabled" {
 variable "private_key" {
   type = object({
     algorithm = optional(string, "ECDSA")
-    size      = optional(number, 384)
+    size      = optional(number)
   })
   default     = {}
   nullable    = false
-  description = "Private key of the TLS certificate issued by cert-manager (RSA, ECDSA or Ed25519; size is ignored for Ed25519)"
+  description = "Private key of the TLS certificate issued by cert-manager (RSA, ECDSA or Ed25519; default size RSA 2048, ECDSA 384, none for Ed25519)"
 
   validation {
     condition     = contains(["RSA", "ECDSA", "Ed25519"], var.private_key.algorithm)
     error_message = "private_key.algorithm must be RSA, ECDSA or Ed25519."
+  }
+
+  validation {
+    condition = contains(
+      lookup({ RSA = [0, 2048, 3072, 4096, 8192], ECDSA = [0, 256, 384, 521] }, var.private_key.algorithm, [0]),
+      coalesce(var.private_key.size, 0),
+    )
+    error_message = "private_key.size must be 2048, 3072, 4096 or 8192 for RSA, 256, 384 or 521 for ECDSA and unset for Ed25519."
   }
 }

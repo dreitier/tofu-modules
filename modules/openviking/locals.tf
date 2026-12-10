@@ -17,12 +17,15 @@ locals {
 
 locals {
   # cert-manager ingress-shim: private key of the certificate it creates for the Ingress (default RSA-2048 otherwise)
-  private_key_annotations = {
-    "cert-manager.io/private-key-algorithm" = var.private_key.algorithm
-    "cert-manager.io/private-key-size"      = tostring(var.private_key.size)
-  }
-  public_private_key_annotations = {
-    "cert-manager.io/private-key-algorithm" = var.public_private_key.algorithm
-    "cert-manager.io/private-key-size"      = tostring(var.public_private_key.size)
-  }
+  # Size per algorithm when unset (RSA 2048, ECDSA 384); Ed25519 has no size
+  private_key_size = lookup({ RSA = coalesce(var.private_key.size, 2048), ECDSA = coalesce(var.private_key.size, 384) }, var.private_key.algorithm, null)
+  private_key_annotations = merge(
+    { "cert-manager.io/private-key-algorithm" = var.private_key.algorithm },
+    local.private_key_size == null ? {} : { "cert-manager.io/private-key-size" = tostring(local.private_key_size) },
+  )
+  public_private_key_size = lookup({ RSA = coalesce(var.public_private_key.size, 2048), ECDSA = coalesce(var.public_private_key.size, 384) }, var.public_private_key.algorithm, null)
+  public_private_key_annotations = merge(
+    { "cert-manager.io/private-key-algorithm" = var.public_private_key.algorithm },
+    local.public_private_key_size == null ? {} : { "cert-manager.io/private-key-size" = tostring(local.public_private_key_size) },
+  )
 }
