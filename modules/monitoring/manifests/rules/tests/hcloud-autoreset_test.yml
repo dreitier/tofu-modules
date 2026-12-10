@@ -1,0 +1,84 @@
+# promtool test rules modules/monitoring/manifests/rules/tests/hcloud-autoreset_test.yml
+# (outside rules/*.yml, so it isn't deployed as PrometheusRule)
+rule_files:
+  - ../hcloud-autoreset.yml
+
+evaluation_interval: 1m
+
+tests:
+  # reset of worker02 after 30 minutes → alert for about an hour; cp01 never reset → nothing
+  - interval: 1m
+    input_series:
+      - series: 'hcloud_autoreset_resets_total{cluster="rancher", instance="prod-rancher", server="dreitier-worker02"}'
+        values: '0x30 1x120'
+      - series: 'hcloud_autoreset_resets_total{cluster="rancher", instance="prod-rancher", server="dreitier-cp01"}'
+        values: '0x150'
+    alert_rule_test:
+      - eval_time: 29m
+        alertname: HcloudAutoResetTriggered
+        exp_alerts: []
+      - eval_time: 40m
+        alertname: HcloudAutoResetTriggered
+        exp_alerts:
+          - exp_labels: {severity: warning, cluster: rancher, instance: prod-rancher, server: dreitier-worker02}
+            exp_annotations:
+              summary: 'Hetzner server dreitier-worker02 hung and was reset automatically'
+              description: >-
+                prod-rancher reset dreitier-worker02: the API said "running" while SSH was unreachable
+                for 15 minutes. Check that the node is back (kubectl get nodes, uncordon after a kured reboot) and look
+                at the end of the previous boot on the server (journalctl -b -1 -e, last -x). Repeated resets of the
+                same server: not a one-off – open a Hetzner ticket or replace the server.
+      - eval_time: 95m
+        alertname: HcloudAutoResetTriggered
+        exp_alerts: []
+
+  # timer stops after 10 minutes (timestamp frozen at 600) → older than 600 s from 20m, firing after another 10m
+  - interval: 1m
+    input_series:
+      - series: 'hcloud_autoreset_last_run_timestamp_seconds{cluster="rancher", instance="prod-rancher"}'
+        values: '0+60x10 600x40'
+    alert_rule_test:
+      - eval_time: 25m
+        alertname: HcloudAutoResetNotRunning
+        exp_alerts: []
+      - eval_time: 35m
+        alertname: HcloudAutoResetNotRunning
+        exp_alerts:
+          - exp_labels: {severity: warning, cluster: rancher, instance: prod-rancher}
+            exp_annotations:
+              summary: 'hcloud-autoreset on prod-rancher has not run for 25m 0s'
+              description: >-
+                Hung servers are not reset meanwhile. systemctl status hcloud-autoreset.timer hcloud-autoreset.service,
+                journalctl -u hcloud-autoreset.
+
+  # API down for 20 minutes; dry run left on for more than a day
+  - interval: 1m
+    input_series:
+      - series: 'hcloud_autoreset_api_up{cluster="rancher", instance="prod-rancher"}'
+        values: '0x20'
+      - series: 'hcloud_autoreset_dry_run{cluster="rancher", instance="prod-rancher"}'
+        values: '1x1600'
+      - series: 'hcloud_autoreset_disabled{cluster="rancher", instance="prod-rancher"}'
+        values: '0x1600'
+    alert_rule_test:
+      - eval_time: 16m
+        alertname: HcloudAutoResetApiDown
+        exp_alerts:
+          - exp_labels: {severity: warning, cluster: rancher, instance: prod-rancher}
+            exp_annotations:
+              summary: 'hcloud-autoreset on prod-rancher cannot reach the Hetzner Cloud API'
+              description: >-
+                Token revoked or expired (401 in journalctl -u hcloud-autoreset), no egress (gateway NAT) or a Hetzner API
+                outage. Hung servers are not reset meanwhile.
+      - eval_time: 23h
+        alertname: HcloudAutoResetPaused
+        exp_alerts: []
+      - eval_time: 25h
+        alertname: HcloudAutoResetPaused
+        exp_alerts:
+          - exp_labels: {severity: warning, cluster: rancher, instance: prod-rancher}
+            exp_annotations:
+              summary: 'hcloud-autoreset on prod-rancher only logs resets for more than a day'
+              description: >-
+                /etc/hcloud-autoreset/disabled exists or hcloud_autoreset_dry_run is true – hung servers stay hung.
+                Remove the file or switch the dry run off (inventory, then the playbook).
