@@ -32,6 +32,7 @@ first start against an empty database; afterwards config/keycloak manages users.
 | <a name="input_keycloak_version"></a> [keycloak\_version](#input\_keycloak\_version) | n/a | `string` | n/a | yes |
 | <a name="input_kube_config"></a> [kube\_config](#input\_kube\_config) | Kubeconfig of the cluster (output kube\_config of the cluster unit) | `string` | n/a | yes |
 | <a name="input_namespace"></a> [namespace](#input\_namespace) | n/a | `string` | `"keycloak"` | no |
+| <a name="input_private_key"></a> [private\_key](#input\_private\_key) | Private key of the TLS certificate issued by cert-manager (RSA, ECDSA or Ed25519; size is ignored for Ed25519) | <pre>object({<br/>    algorithm = optional(string, "ECDSA")<br/>    size      = optional(number, 384)<br/>  })</pre> | `{}` | no |
 | <a name="input_replicas"></a> [replicas](#input\_replicas) | n/a | `number` | `2` | no |
 | <a name="input_resources"></a> [resources](#input\_resources) | n/a | `any` | <pre>{<br/>  "limits": {<br/>    "memory": "1536Mi"<br/>  },<br/>  "requests": {<br/>    "cpu": "250m",<br/>    "memory": "768Mi"<br/>  }<br/>}</pre> | no |
 | <a name="input_secret_store_name"></a> [secret\_store\_name](#input\_secret\_store\_name) | n/a | `string` | `"openbao"` | no |

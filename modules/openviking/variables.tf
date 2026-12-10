@@ -160,3 +160,18 @@ variable "security_context" {
   default     = {}
   description = "Non-root pods (all containers incl. Ollama and the backup job), seccomp RuntimeDefault, all capabilities dropped"
 }
+
+variable "private_key" {
+  type = object({
+    algorithm = optional(string, "ECDSA")
+    size      = optional(number, 384)
+  })
+  default     = {}
+  nullable    = false
+  description = "Private key of the TLS certificate issued by cert-manager (RSA, ECDSA or Ed25519; size is ignored for Ed25519)"
+
+  validation {
+    condition     = contains(["RSA", "ECDSA", "Ed25519"], var.private_key.algorithm)
+    error_message = "private_key.algorithm must be RSA, ECDSA or Ed25519."
+  }
+}

@@ -110,7 +110,7 @@ resource "helm_release" "this" {
     ingress = {
       enabled          = true
       ingressClassName = var.ingress_class
-      annotations      = { "cert-manager.io/cluster-issuer" = var.cluster_issuer }
+      annotations      = merge({ "cert-manager.io/cluster-issuer" = var.cluster_issuer }, local.private_key_annotations)
       rules            = [{ host = var.hostname, paths = [{ path = "/", pathType = "Prefix" }] }]
       tls              = [{ hosts = [var.hostname], secretName = "keycloak-tls" }]
     }

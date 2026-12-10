@@ -115,3 +115,18 @@ variable "init_resources" {
   description = "Init container that downloads the extra providers – every container needs requests + a memory limit (Kyverno require-requests-limits); sized from the 7-day maxima in Prometheus (2026-11-18)"
   default     = { requests = { cpu = "10m", memory = "16Mi" }, limits = { memory = "64Mi" } }
 }
+
+variable "private_key" {
+  type = object({
+    algorithm = optional(string, "ECDSA")
+    size      = optional(number, 384)
+  })
+  default     = {}
+  nullable    = false
+  description = "Private key of the TLS certificate issued by cert-manager (RSA, ECDSA or Ed25519; size is ignored for Ed25519)"
+
+  validation {
+    condition     = contains(["RSA", "ECDSA", "Ed25519"], var.private_key.algorithm)
+    error_message = "private_key.algorithm must be RSA, ECDSA or Ed25519."
+  }
+}

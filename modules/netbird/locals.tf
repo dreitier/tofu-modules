@@ -14,3 +14,11 @@ locals {
   kubernetes_client_key     = try(base64decode(local.kubeconfig_user["client-key-data"]), null)
   kubernetes_token          = try(local.kubeconfig_user.token, null)
 }
+
+locals {
+  # cert-manager ingress-shim: private key of the certificate it creates for the Ingress (default RSA-2048 otherwise)
+  private_key_annotations = {
+    "cert-manager.io/private-key-algorithm" = var.private_key.algorithm
+    "cert-manager.io/private-key-size"      = tostring(var.private_key.size)
+  }
+}
