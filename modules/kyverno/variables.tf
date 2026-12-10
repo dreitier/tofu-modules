@@ -42,3 +42,9 @@ variable "monitoring_enabled" {
   description = "ServiceMonitors, PrometheusRule and Grafana dashboard – needs the Prometheus Operator CRDs (monitoring.coreos.com)"
   default     = false
 }
+
+variable "policy_exceptions_enabled" {
+  type        = bool
+  description = "Accept PolicyExceptions (policies.kyverno.io) – only from the Kyverno namespace"
+  default     = true
+}

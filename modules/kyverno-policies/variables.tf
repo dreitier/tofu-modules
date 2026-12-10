@@ -44,3 +44,14 @@ variable "excluded_namespace_prefixes" {
   description = "Namespace prefixes the policies ignore (Rancher/Fleet: cattle-*)"
   default     = ["cattle-"]
 }
+
+variable "policy_exceptions" {
+  type = map(object({
+    description = string
+    policies    = list(string)
+    policy_kind = optional(string, "ValidatingPolicy")
+    expression  = string
+  }))
+  description = "PolicyExceptions (policies.kyverno.io/v1) in the Kyverno namespace, key = name. expression is a CEL matchCondition on the object and has to name the namespace itself (the exception lives in the Kyverno namespace)"
+  default     = {}
+}

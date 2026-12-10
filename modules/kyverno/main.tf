@@ -39,7 +39,15 @@ resource "helm_release" "this" {
 
     # JSON logs (all controllers) instead of the coloured console format, parsed by Alloy
     # (basement config/alloy/workload-logs.alloy)
-    features = { logging = { format = "json" } }
+    features = {
+      logging = { format = "json" }
+      # PolicyExceptions (policies.kyverno.io, CEL) only from the Kyverno namespace: creating one there needs
+      # the same rights as changing the policies themselves (modules/kyverno-policies, input policy_exceptions)
+      policyExceptions = {
+        enabled   = var.policy_exceptions_enabled
+        namespace = var.namespace
+      }
+    }
 
     admissionController = {
       # 2 replicas, preferred anti-affinity (chart default) – only 2 workers; >1 replica enables the PDB
