@@ -1,7 +1,8 @@
 # Kyverno policies (CRs) – the engine and its CRDs come from security/kyverno (modules/kyverno).
 #
 # - Pod Security Standards from the upstream kyverno-policies chart (CEL ValidatingPolicies, baseline + restricted)
-# - own ValidatingPolicies (customPolicies of the same chart): no :latest/untagged images, resource requests
+# - own ValidatingPolicies (customPolicies of the same chart): no :latest/untagged images, resource requests,
+#   cert-manager Certificates with ECDSA P-384 keys
 #
 # Everything starts in Audit with failurePolicy Ignore: violations only end up in PolicyReports, nothing is
 # blocked and a Kyverno outage never blocks pod creation. Switch single policies to Enforce via
@@ -22,6 +23,13 @@ locals {
     apiVersions = ["v1"]
     operations  = ["CREATE", "UPDATE"]
     resources   = ["pods"]
+  }]
+
+  certificate_rules = [{
+    apiGroups   = ["cert-manager.io"]
+    apiVersions = ["v1"]
+    operations  = ["CREATE", "UPDATE"]
+    resources   = ["certificates"]
   }]
 
   # All containers of a pod (regular, init, ephemeral)
@@ -55,6 +63,22 @@ locals {
         message    = "Containers need resources.requests.cpu, resources.requests.memory and resources.limits.memory."
       }]
     }
+
+    # Without spec.privateKey cert-manager generates RSA-2048. The tofu-modules set ECDSA/384 explicitly (input
+    # private_key, ingress-shim annotations for Ingresses); this policy finds Certificates from other sources.
+    require-ecdsa-p384-certificates = {
+      title       = "Require ECDSA P-384 certificate keys"
+      category    = "Security"
+      severity    = "medium"
+      subject     = "Certificate"
+      description = "cert-manager Certificates must request an ECDSA P-384 key (spec.privateKey.algorithm ECDSA, size 384)."
+      rules       = local.certificate_rules
+      variables   = []
+      validations = [{
+        expression = "object.spec.?privateKey.?algorithm.orValue('') == 'ECDSA' && object.spec.?privateKey.?size.orValue(0) == 384"
+        message    = "Certificates need spec.privateKey.algorithm ECDSA and spec.privateKey.size 384 (Ingresses: annotations cert-manager.io/private-key-algorithm and cert-manager.io/private-key-size)."
+      }]
+    }
   }
 }
 
@@ -85,14 +109,14 @@ resource "helm_release" "this" {
           "policies.kyverno.io/title"       = p.title
           "policies.kyverno.io/category"    = p.category
           "policies.kyverno.io/severity"    = p.severity
-          "policies.kyverno.io/subject"     = "Pod"
+          "policies.kyverno.io/subject"     = try(p.subject, "Pod")
           "policies.kyverno.io/description" = p.description
         }
       }
       spec = {
         failurePolicy     = var.failure_policy
         validationActions = contains(var.enforce_policies, name) ? ["Deny"] : ["Audit"]
-        matchConstraints  = { resourceRules = local.pod_rules }
+        matchConstraints  = { resourceRules = try(p.rules, local.pod_rules) }
         matchConditions   = [local.exclude_condition]
         variables         = p.variables
         validations       = p.validations

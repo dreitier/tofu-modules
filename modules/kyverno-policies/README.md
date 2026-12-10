@@ -3,7 +3,8 @@
 Kyverno policies (CRs) – the engine and its CRDs come from security/kyverno (modules/kyverno).
 
 - Pod Security Standards from the upstream kyverno-policies chart (CEL ValidatingPolicies, baseline + restricted)
-- own ValidatingPolicies (customPolicies of the same chart): no :latest/untagged images, resource requests
+- own ValidatingPolicies (customPolicies of the same chart): no :latest/untagged images, resource requests,
+  cert-manager Certificates with ECDSA P-384 keys
 
 Everything starts in Audit with failurePolicy Ignore: violations only end up in PolicyReports, nothing is
 blocked and a Kyverno outage never blocks pod creation. Switch single policies to Enforce via
