@@ -304,7 +304,7 @@ resource "kubernetes_ingress_v1" "this" {
     name      = local.name
     namespace = kubernetes_namespace_v1.this.metadata[0].name
     # No issuer: TLS ends at the ingress controller with its default certificate, the Ingress has no tls section
-    annotations = var.cluster_issuer == null ? {} : { "cert-manager.io/cluster-issuer" = var.cluster_issuer }
+    annotations = var.cluster_issuer == null ? {} : merge({ "cert-manager.io/cluster-issuer" = var.cluster_issuer }, local.private_key_annotations)
   }
   spec {
     ingress_class_name = var.ingress_class
@@ -507,7 +507,7 @@ resource "kubernetes_ingress_v1" "public" {
   metadata {
     name        = "${local.name}-public"
     namespace   = kubernetes_namespace_v1.this.metadata[0].name
-    annotations = { "cert-manager.io/cluster-issuer" = var.public_cluster_issuer }
+    annotations = merge({ "cert-manager.io/cluster-issuer" = var.public_cluster_issuer }, local.private_key_annotations)
   }
   spec {
     ingress_class_name = var.public_ingress_class

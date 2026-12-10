@@ -146,7 +146,7 @@ resource "kubernetes_ingress_v1" "public" {
   metadata {
     name        = "${local.release_name}-public"
     namespace   = kubernetes_namespace_v1.this.metadata[0].name
-    annotations = { "cert-manager.io/cluster-issuer" = var.cluster_issuer }
+    annotations = merge({ "cert-manager.io/cluster-issuer" = var.cluster_issuer }, local.private_key_annotations)
   }
 
   spec {
