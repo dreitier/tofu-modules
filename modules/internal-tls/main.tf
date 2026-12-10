@@ -14,7 +14,7 @@ resource "kubernetes_manifest" "certificate" {
       secretName = "internal-wildcard-tls"
       issuerRef  = { kind = "ClusterIssuer", name = var.issuer }
       dnsNames   = ["*.${var.internal_domain}", var.internal_domain]
-      privateKey = { algorithm = var.private_key.algorithm, size = var.private_key.size }
+      privateKey = local.private_key_spec
     }
   }
 }

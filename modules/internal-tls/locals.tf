@@ -14,3 +14,9 @@ locals {
   kubernetes_client_key     = try(base64decode(local.kubeconfig_user["client-key-data"]), null)
   kubernetes_token          = try(local.kubeconfig_user.token, null)
 }
+
+locals {
+  # Size per algorithm when unset (RSA 2048, ECDSA 384); Ed25519 has no size
+  private_key_size = lookup({ RSA = coalesce(var.private_key.size, 2048), ECDSA = coalesce(var.private_key.size, 384) }, var.private_key.algorithm, null)
+  private_key_spec = merge({ algorithm = var.private_key.algorithm }, local.private_key_size == null ? {} : { size = local.private_key_size })
+}
