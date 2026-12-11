@@ -88,6 +88,34 @@ locals {
       sidecar = { dashboards = { multicluster = { global = { enabled = true }, etcd = { enabled = true } } } }
     }
 
+    # metricRelabelings REPLACE the chart's list → its two default drops are repeated here (check on chart
+    # majors: values.yaml kubeApiServer.serviceMonitor.metricRelabelings). Plus whole histograms that no default
+    # rule or dashboard reads (var.kube_apiserver_drop_metrics) – every API server node exports them, with 3
+    # control-plane nodes the job apiserver grew from 59k to 158k series (2026-12-11).
+    kubeApiServer = {
+      serviceMonitor = {
+        metricRelabelings = concat(
+          [
+            {
+              action       = "drop"
+              sourceLabels = ["__name__", "le"]
+              regex        = "(etcd_request|apiserver_request_slo|apiserver_request_sli|apiserver_request)_duration_seconds_bucket;(0\\.15|0\\.2|0\\.3|0\\.35|0\\.4|0\\.45|0\\.6|0\\.7|0\\.8|0\\.9|1\\.25|1\\.5|1\\.75|2|3|3\\.5|4|4\\.5|6|7|8|9|15|20|40|45|50)(\\.0)?"
+            },
+            {
+              action       = "drop"
+              sourceLabels = ["__name__", "le"]
+              regex        = "apiserver_watch_events_dispatch_duration_seconds_bucket;(0\\.0005|0\\.005|0\\.025|0\\.05|0\\.25|0\\.5|2\\.5)"
+            },
+          ],
+          length(var.kube_apiserver_drop_metrics) == 0 ? [] : [{
+            action       = "drop"
+            sourceLabels = ["__name__"]
+            regex        = "(${join("|", var.kube_apiserver_drop_metrics)})"
+          }],
+        )
+      }
+    }
+
     kubeControllerManager = { enabled = false }
     kubeScheduler         = { enabled = false }
     kubeProxy             = { enabled = false }
