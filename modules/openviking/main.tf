@@ -416,12 +416,24 @@ resource "kubernetes_deployment_v1" "ollama" {
             pid=$!
             until ollama list >/dev/null 2>&1; do sleep 1; done
             ollama pull "$EMBEDDING_MODEL"
+            # Context/batch size as model parameters under the SAME name: OpenViking checks the model name against
+            # its vector collection, and Ollama's OpenAI endpoint (/v1/embeddings) passes no request options.
+            # A pull restores the registry manifest, so this runs on every start.
+            if [ -n "$EMBEDDING_CONTEXT_LENGTH" ]; then
+              printf 'FROM %s\nPARAMETER num_ctx %s\nPARAMETER num_batch %s\n' \
+                "$EMBEDDING_MODEL" "$EMBEDDING_CONTEXT_LENGTH" "$EMBEDDING_CONTEXT_LENGTH" > "$HOME/embedding.Modelfile"
+              ollama create "$EMBEDDING_MODEL" -f "$HOME/embedding.Modelfile"
+            fi
             wait $pid
           EOT
           ]
           env {
             name  = "EMBEDDING_MODEL"
             value = var.embedding.model
+          }
+          env {
+            name  = "EMBEDDING_CONTEXT_LENGTH"
+            value = var.embedding.context_length == null ? "" : tostring(var.embedding.context_length)
           }
           env {
             name  = "OLLAMA_HOST"
@@ -445,10 +457,14 @@ resource "kubernetes_deployment_v1" "ollama" {
             name           = "http"
             container_port = 11434
           }
-          # Ready only once the model is pulled (OpenViking's /ready would fail otherwise)
+          # Ready only once the model is pulled (OpenViking's /ready would fail otherwise) and carries its batch size
           readiness_probe {
             exec {
-              command = ["/bin/sh", "-c", "ollama list | grep -q \"^$EMBEDDING_MODEL\""]
+              command = ["/bin/sh", "-c", join(" ", [
+                "ollama list | grep -q \"^$EMBEDDING_MODEL\" &&",
+                "{ [ -z \"$EMBEDDING_CONTEXT_LENGTH\" ] ||",
+                "ollama show \"$EMBEDDING_MODEL\" --parameters | grep -Eq \"^num_batch[[:space:]]+$EMBEDDING_CONTEXT_LENGTH([[:space:]]|$)\"; }",
+              ])]
             }
             initial_delay_seconds = 10
             period_seconds        = 15

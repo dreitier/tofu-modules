@@ -66,13 +66,17 @@ variable "embedding" {
   type = object({
     model     = string
     dimension = number
+    # num_ctx = num_batch of the model in tokens: Ollama embeds a text only as a whole (one physical batch) and its
+    # embedding defaults (num_batch 2048, num_ctx 4k) reject longer chunks. 8192 = bge-m3's training context.
+    # null = Ollama defaults.
+    context_length = optional(number, 8192)
   })
   default = {
     # Multilingual (German + English), 1024 dimensions, ~1.2 GB, fine on CPU
     model     = "bge-m3"
     dimension = 1024
   }
-  description = "Ollama embedding model. Changing model or dimension means re-indexing everything."
+  description = "Ollama embedding model. Changing model or dimension means re-indexing everything; context_length only needs a vectors-only re-index for chunks that failed before."
 }
 
 variable "ollama_storage_size" {
