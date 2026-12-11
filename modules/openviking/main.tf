@@ -420,6 +420,11 @@ resource "kubernetes_deployment_v1" "ollama" {
             # its vector collection, and Ollama's OpenAI endpoint (/v1/embeddings) passes no request options.
             # A pull restores the registry manifest, so this runs on every start.
             if [ -n "$EMBEDDING_CONTEXT_LENGTH" ]; then
+              # `ollama create` sets the blobs' mtime (chtimes), which only the file owner may do: blobs pulled as root
+              # before the switch to non-root are copied once (the copy is ours) and renamed over the original
+              # (the directory is group-writable via fsGroup, so this needs no root)
+              find "$${OLLAMA_MODELS:-$HOME/.ollama/models}/blobs" -type f ! -user "$(id -u)" \
+                -exec sh -ec 'cp "$1" "$1.owned" && mv -f "$1.owned" "$1"' _ {} \;
               printf 'FROM %s\nPARAMETER num_ctx %s\nPARAMETER num_batch %s\n' \
                 "$EMBEDDING_MODEL" "$EMBEDDING_CONTEXT_LENGTH" "$EMBEDDING_CONTEXT_LENGTH" > "$HOME/embedding.Modelfile"
               ollama create "$EMBEDDING_MODEL" -f "$HOME/embedding.Modelfile"
