@@ -92,6 +92,12 @@ variable "prometheus_pvc_size" {
   default = "20Gi"
 }
 
+variable "kube_apiserver_drop_metrics" {
+  type        = list(string)
+  default     = []
+  description = "Metric names (regex alternatives) dropped from the API server scrape, e.g. histograms no rule or dashboard reads"
+}
+
 variable "alertmanager_pvc_size" {
   type        = string
   default     = "10Gi"

@@ -33,6 +33,7 @@ The resources live in the files named above; this file only describes the module
 | <a name="input_k8s_monitoring_version"></a> [k8s\_monitoring\_version](#input\_k8s\_monitoring\_version) | n/a | `string` | n/a | yes |
 | <a name="input_keycloak_realm"></a> [keycloak\_realm](#input\_keycloak\_realm) | n/a | `string` | `"dreitier"` | no |
 | <a name="input_keycloak_url"></a> [keycloak\_url](#input\_keycloak\_url) | Base URL of Keycloak (https://idp.<domain>) | `string` | n/a | yes |
+| <a name="input_kube_apiserver_drop_metrics"></a> [kube\_apiserver\_drop\_metrics](#input\_kube\_apiserver\_drop\_metrics) | Metric names (regex alternatives) dropped from the API server scrape, e.g. histograms no rule or dashboard reads | `list(string)` | `[]` | no |
 | <a name="input_kube_config"></a> [kube\_config](#input\_kube\_config) | n/a | `string` | n/a | yes |
 | <a name="input_kube_prometheus_stack_version"></a> [kube\_prometheus\_stack\_version](#input\_kube\_prometheus\_stack\_version) | n/a | `string` | n/a | yes |
 | <a name="input_loki_pvc_size"></a> [loki\_pvc\_size](#input\_loki\_pvc\_size) | WAL and index cache of the single-binary Loki (chunks live in the bucket) | `string` | `"10Gi"` | no |
