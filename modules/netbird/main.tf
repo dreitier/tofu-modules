@@ -3,7 +3,8 @@
 #   gRPC (h2c)  /management.ManagementService/, /signalexchange.SignalExchange/ → Service <name>-grpc
 #   HTTP/1.1    /api, /oauth2, /relay, /ws-proxy                                → Service <name>-http
 #   /                                                                           → dashboard
-# STUN runs on the gateway (coturn – Hetzner LBs can't do UDP) → server.stuns, the local STUN is off.
+# STUN: either external servers (stun_uris, e.g. coturn on the gateway – Hetzner LBs can't do UDP; the local STUN
+# is off then) or the embedded STUN behind a UDP LoadBalancer Service (local_stun, e.g. MetalLB).
 # Stores in PostgreSQL (CNPG, databases netbird / netbird_events / netbird_idp). config.yaml with all
 # secrets is rendered by an ExternalSecret from OpenBao (scripts/netbird-secrets.sh, config/openbao-base).
 # Login: embedded IdP with Keycloak as connector – added once in the dashboard, then localAuthDisabled.
@@ -15,8 +16,15 @@ locals {
     k => "host=${var.db_host} port=5432 user=${var.db_user} password={{ .db_password }} dbname=${db} sslmode=require"
   }
 
+  # External STUN servers or the embedded STUN on its ports – the rendered config of the external variant is
+  # unchanged from 1.1.x (no stunPorts key)
+  stun_config = merge(
+    { for k, v in { stunPorts = [var.local_stun.port] } : k => v if var.local_stun.enabled },
+    { for k, v in { stuns = [for s in var.stun_uris : { uri = s }] } : k => v if !var.local_stun.enabled },
+  )
+
   config = {
-    server = {
+    server = merge(local.stun_config, {
       listenAddress      = ":80" # TLS ends at Traefik
       exposedAddress     = "${local.base_url}:443"
       metricsPort        = 9090
@@ -25,7 +33,6 @@ locals {
       logFile            = "console"
       authSecret         = "{{ .relay_auth_secret }}"
       dataDir            = "/var/lib/netbird/"
-      stuns              = [for s in var.stun_uris : { uri = s }]
 
       disableAnonymousMetrics = true
 
@@ -48,7 +55,7 @@ locals {
       # Traefik (pod network) in front – real client IPs from X-Forwarded-For
       # Peers whose X-Forwarded-For is trusted – default would be 0.0.0.0/0 (log warning)
       reverseProxy = { trustedHTTPProxies = var.trusted_proxies, trustedPeers = var.trusted_peers }
-    }
+    })
   }
 }
 
@@ -132,6 +139,14 @@ resource "kubernetes_deployment_v1" "server" {
             name           = "health"
             container_port = 9000
           }
+          dynamic "port" {
+            for_each = var.local_stun.enabled ? [var.local_stun.port] : []
+            content {
+              name           = "stun"
+              container_port = port.value
+              protocol       = "UDP"
+            }
+          }
 
           readiness_probe {
             tcp_socket {
@@ -179,6 +194,39 @@ resource "kubernetes_deployment_v1" "server" {
   }
 
   depends_on = [kubernetes_manifest.config]
+
+  lifecycle {
+    precondition {
+      condition     = (length(var.stun_uris) > 0) != var.local_stun.enabled
+      error_message = "Set either stun_uris (external STUN) or local_stun.enabled (embedded STUN) – exactly one of the two."
+    }
+  }
+}
+
+# Embedded STUN (local_stun): UDP can't go through Traefik – own Service of type LoadBalancer
+resource "kubernetes_service_v1" "stun" {
+  count = var.local_stun.enabled ? 1 : 0
+
+  metadata {
+    name      = "netbird-stun"
+    namespace = kubernetes_namespace_v1.this.metadata[0].name
+    annotations = merge(
+      var.local_stun.load_balancer_ip == null ? {} : { "metallb.io/loadBalancerIPs" = var.local_stun.load_balancer_ip },
+      var.local_stun.service_annotations,
+    )
+  }
+  spec {
+    type = "LoadBalancer"
+    # STUN answers with the source address it sees – keep the client address (no SNAT to the node)
+    external_traffic_policy = "Local"
+    selector                = { "app.kubernetes.io/name" = "netbird-server" }
+    port {
+      name        = "stun"
+      protocol    = "UDP"
+      port        = var.local_stun.port
+      target_port = "stun"
+    }
+  }
 }
 
 resource "kubernetes_deployment_v1" "dashboard" {
