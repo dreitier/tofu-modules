@@ -79,6 +79,25 @@ variable "internal_domain" {
   type = string
 }
 
+variable "extra_internal_domains" {
+  type        = list(string)
+  default     = []
+  nullable    = false
+  description = "Further zones resolved by internal_dns_ip (same nameserver group as internal_domain)"
+}
+
+variable "network_name" {
+  type        = string
+  default     = "hetzner-private"
+  description = "Name of the NetBird network behind the routing peer"
+}
+
+variable "network_description" {
+  type        = string
+  default     = null
+  description = "Description of that network; null = \"Hetzner private network <private_network>\""
+}
+
 variable "internal_dns_ip" {
   type        = string
   description = "Gateway dnsmasq (private IP)"
