@@ -31,7 +31,32 @@ variable "dashboard_image" {
 
 variable "stun_uris" {
   type        = list(string)
+  default     = []
+  nullable    = false
   description = "External STUN servers (coturn on the gateway), e.g. stun:<ip>:3478 – disables the local STUN"
+}
+
+variable "local_stun" {
+  type = object({
+    enabled = optional(bool, false)
+    port    = optional(number, 3478)
+    # Address of the UDP LoadBalancer Service (MetalLB annotation metallb.io/loadBalancerIPs); null = from the pool
+    load_balancer_ip = optional(string)
+    # Further annotations of that Service (e.g. another load balancer implementation)
+    service_annotations = optional(map(string), {})
+  })
+  default     = {}
+  nullable    = false
+  description = <<-EOT
+    Embedded STUN of netbird-server, exposed through a UDP Service of type LoadBalancer – for clusters whose load
+    balancer can do UDP (MetalLB). Peers learn it as <domain>:<port>, so <domain> must reach that Service on
+    <port>/udp (port forward). Alternative to stun_uris; exactly one of the two.
+  EOT
+
+  validation {
+    condition     = var.local_stun.port >= 1 && var.local_stun.port <= 65535
+    error_message = "local_stun.port must be a valid UDP port."
+  }
 }
 
 variable "local_auth_disabled" {
