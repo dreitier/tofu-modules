@@ -227,6 +227,11 @@ resource "kubernetes_service_v1" "stun" {
       target_port = "stun"
     }
   }
+
+  lifecycle {
+    # MetalLB records the pool it allocated from – not ours, would show as a diff on every plan
+    ignore_changes = [metadata[0].annotations["metallb.io/ip-allocated-from-pool"]]
+  }
 }
 
 resource "kubernetes_deployment_v1" "dashboard" {
