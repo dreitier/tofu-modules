@@ -52,8 +52,8 @@ resource "netbird_setup_key" "gateway" {
 }
 
 resource "netbird_network" "private" {
-  name        = "hetzner-private"
-  description = "Hetzner private network ${var.private_network}"
+  name        = var.network_name
+  description = coalesce(var.network_description, "Hetzner private network ${var.private_network}")
 }
 
 resource "netbird_network_router" "gateway" {
@@ -105,7 +105,7 @@ resource "netbird_nameserver_group" "internal" {
   name        = "intern"
   description = "Internal zone via the gateway's dnsmasq"
   nameservers = [{ ip = var.internal_dns_ip, ns_type = "udp", port = 53 }]
-  domains     = [var.internal_domain]
+  domains     = concat([var.internal_domain], var.extra_internal_domains)
   groups      = [for g in distinct(concat(var.user_groups, var.admin_groups)) : data.netbird_group.jwt[g].id]
   primary     = false
   enabled     = true

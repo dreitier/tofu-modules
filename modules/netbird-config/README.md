@@ -10,11 +10,14 @@ Required" switch (dashboard / API, runbook) – both one-time steps.
 | Name | Description | Type | Default | Required |
 | ---- | ----------- | ---- | ------- | :------: |
 | <a name="input_admin_groups"></a> [admin\_groups](#input\_admin\_groups) | JWT groups with access to the whole private network | `list(string)` | <pre>[<br/>  "infrastruktur_SG"<br/>]</pre> | no |
+| <a name="input_extra_internal_domains"></a> [extra\_internal\_domains](#input\_extra\_internal\_domains) | Further zones resolved by internal\_dns\_ip (same nameserver group as internal\_domain) | `list(string)` | `[]` | no |
 | <a name="input_internal_dns_ip"></a> [internal\_dns\_ip](#input\_internal\_dns\_ip) | Gateway dnsmasq (private IP) | `string` | n/a | yes |
 | <a name="input_internal_domain"></a> [internal\_domain](#input\_internal\_domain) | n/a | `string` | n/a | yes |
 | <a name="input_jwt_allow_groups"></a> [jwt\_allow\_groups](#input\_jwt\_allow\_groups) | Only users with one of these groups in the JWT may join; [] = no check (Keycloak restricts already). Set only after the sync is verified – a missing claim locks everyone out | `list(string)` | `[]` | no |
 | <a name="input_jwt_groups_claim_name"></a> [jwt\_groups\_claim\_name](#input\_jwt\_groups\_claim\_name) | n/a | `string` | `"groups"` | no |
 | <a name="input_management_url"></a> [management\_url](#input\_management\_url) | https://netbird.<domain> | `string` | n/a | yes |
+| <a name="input_network_description"></a> [network\_description](#input\_network\_description) | Description of that network; null = "Hetzner private network <private\_network>" | `string` | `null` | no |
+| <a name="input_network_name"></a> [network\_name](#input\_network\_name) | Name of the NetBird network behind the routing peer | `string` | `"hetzner-private"` | no |
 | <a name="input_openbao_auth_method"></a> [openbao\_auth\_method](#input\_openbao\_auth\_method) | n/a | `string` | `"oidc"` | no |
 | <a name="input_openbao_jwt"></a> [openbao\_jwt](#input\_openbao\_jwt) | Service account token for openbao\_auth\_method = kubernetes (kubectl -n openbao create token openbao-admin) | `string` | `""` | no |
 | <a name="input_openbao_oidc_role"></a> [openbao\_oidc\_role](#input\_openbao\_oidc\_role) | n/a | `string` | `"admin"` | no |
