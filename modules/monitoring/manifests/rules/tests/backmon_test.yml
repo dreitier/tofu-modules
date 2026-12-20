@@ -1,0 +1,42 @@
+# promtool test rules modules/monitoring/manifests/rules/tests/backmon_test.yml
+# (outside rules/*.yml, so it isn't deployed as PrometheusRule)
+rule_files:
+  - ../dreitier.yml
+
+evaluation_interval: 1m
+
+tests:
+  - interval: 1m
+    input_series:
+      - series: 'up{namespace="backmon", job="backmon"}'
+        values: '1x5 0x10'
+      # target gone (no active node): series stale after 5 min lookback, then 5 min for
+      - series: 'up{namespace="openbao", service="openbao-active"}'
+        values: '1x5 _x20'
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: BackmonDown
+        exp_alerts: []
+      - eval_time: 12m
+        alertname: BackmonDown
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              namespace: backmon
+              inhibit: namespace
+            exp_annotations:
+              summary: "backmon is down"
+              description: "No successful scrape for 5 minutes – backups are not monitored meanwhile. kubectl -n backmon get pods,events"
+      - eval_time: 9m
+        alertname: OpenBaoNoActiveNode
+        exp_alerts: []
+      - eval_time: 18m
+        alertname: OpenBaoNoActiveNode
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              namespace: openbao
+              inhibit: namespace
+            exp_annotations:
+              summary: "No active OpenBao node answers metrics"
+              description: "Sealed or no Raft leader – ESO can't sync secrets. docs/handbook/runbooks/openbao.md"
