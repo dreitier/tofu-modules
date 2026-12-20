@@ -37,6 +37,8 @@ tests:
         exp_alerts:
           - exp_labels:
               severity: critical
+              namespace: verschreibomat
+              inhibit: namespace
             exp_annotations:
               summary: "verschreibomat is down"
               description: "No successful scrape of the application for 5 minutes – kubectl -n verschreibomat get pods,events. docs/verschreibomat.md"

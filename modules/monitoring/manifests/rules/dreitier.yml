@@ -32,12 +32,15 @@ groups:
   - name: openbao
     rules:
       # The chart's ServiceMonitor scrapes the active node only (service openbao-active). No target = no active
-      # node (sealed, lost quorum) – the blackbox probe of /v1/sys/health fires as well.
+      # node (sealed, lost quorum). absent() over a comparison returns no labels → namespace set here; inhibit=namespace
+      # silences the blackbox probe of /v1/sys/health and the warnings of the namespace (prometheus.tf, inhibit_rules).
       - alert: OpenBaoNoActiveNode
         expr: absent(up{namespace="openbao", service="openbao-active"} == 1)
         for: 5m
         labels:
           severity: critical
+          namespace: openbao
+          inhibit: namespace
         annotations:
           summary: "No active OpenBao node answers metrics"
           description: "Sealed or no Raft leader – ESO can't sync secrets. docs/handbook/runbooks/openbao.md"
@@ -74,15 +77,33 @@ groups:
         annotations:
           summary: "No PostgreSQL backup timestamp metric"
           description: "PodMonitor of data/postgresql off, the plugin's metric renamed, or no backup ever – PostgresBackupTooOld can't fire."
+  - name: backmon
+    rules:
+      # ServiceMonitor of apps/backmon. backmon has no ingress probe and its backup alerts (chart PrometheusRule)
+      # simply go quiet without metrics – this is the only critical alert of a dead backup monitoring.
+      - alert: BackmonDown
+        expr: absent(up{namespace="backmon", job="backmon"} == 1)
+        for: 5m
+        labels:
+          severity: critical
+          namespace: backmon
+          inhibit: namespace
+        annotations:
+          summary: "backmon is down"
+          description: "No successful scrape for 5 minutes – backups are not monitored meanwhile. kubectl -n backmon get pods,events"
   - name: verschreibomat
     rules:
       # ServiceMonitor of apps/verschreibomat (management port 8081). No target or a failing scrape = pod down,
-      # crash-looping or the management port not answering; the blackbox probe of the ingress fires as well.
+      # crash-looping or the management port not answering. absent() over a comparison returns no labels → the
+      # namespace is set here; inhibit=namespace silences the follow-up alerts of the namespace and the blackbox
+      # probe of the ingress (prometheus.tf, inhibit_rules).
       - alert: VerschreibomatDown
         expr: absent(up{namespace="verschreibomat", job="verschreibomat"} == 1)
         for: 5m
         labels:
           severity: critical
+          namespace: verschreibomat
+          inhibit: namespace
         annotations:
           summary: "verschreibomat is down"
           description: "No successful scrape of the application for 5 minutes – kubectl -n verschreibomat get pods,events. docs/verschreibomat.md"

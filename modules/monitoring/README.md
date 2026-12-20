@@ -18,6 +18,7 @@ The resources live in the files named above; this file only describes the module
 | ---- | ----------- | ---- | ------- | :------: |
 | <a name="input_alertmanager_pvc_size"></a> [alertmanager\_pvc\_size](#input\_alertmanager\_pvc\_size) | hcloud volumes are at least 10 GB | `string` | `"10Gi"` | no |
 | <a name="input_blackbox_exporter_version"></a> [blackbox\_exporter\_version](#input\_blackbox\_exporter\_version) | n/a | `string` | n/a | yes |
+| <a name="input_blackbox_namespaces"></a> [blackbox\_namespaces](#input\_blackbox\_namespaces) | Blackbox target URL → namespace of the application behind it; sets the namespace label on the probe, so the app's own down alert (label inhibit=namespace) inhibits BlackboxProbeFailed | `map(string)` | `{}` | no |
 | <a name="input_blackbox_targets"></a> [blackbox\_targets](#input\_blackbox\_targets) | Blackbox probes: module (manifests/blackbox-modules.yaml) → URLs | `map(list(string))` | `{}` | no |
 | <a name="input_cluster_label"></a> [cluster\_label](#input\_cluster\_label) | Value of the `cluster` label on all metrics and logs | `string` | n/a | yes |
 | <a name="input_geoip_init"></a> [geoip\_init](#input\_geoip\_init) | Init container of alloy-logs that downloads the GeoIP database into /geoip (emptyDir), e.g. config/alloy/geoip-download.sh; required when the pod-log stages include config/alloy/traefik-geoip.alloy. null = no GeoIP | <pre>object({<br/>    image  = string<br/>    script = string<br/>  })</pre> | `null` | no |

@@ -7,7 +7,8 @@
 # Alloy on the node (manifests/alloy-etcd-metrics.alloy, job="etcd").
 
 locals {
-  # Static blackbox jobs, one per module; every series also gets cluster=<cluster_label>
+  # Static blackbox jobs, one per module; every series also gets cluster=<cluster_label>. Targets listed in
+  # var.blackbox_namespaces form their own target group with the label namespace=<namespace> (inhibit_rules).
   blackbox_jobs = [
     for module, targets in var.blackbox_targets : {
       job_name        = "blackbox-${module}"
@@ -15,7 +16,12 @@ locals {
       scrape_interval = "60s"
       scrape_timeout  = "30s"
       params          = { module = [module] }
-      static_configs  = [{ targets = targets }]
+      static_configs = [
+        for ns in distinct([for t in targets : lookup(var.blackbox_namespaces, t, "")]) : {
+          targets = [for t in targets : t if lookup(var.blackbox_namespaces, t, "") == ns]
+          labels  = { for k, v in { namespace = ns } : k => v if v != "" }
+        }
+      ]
       relabel_configs = [
         { source_labels = ["__address__"], target_label = "__param_target" },
         { source_labels = ["__param_target"], target_label = "instance" },
@@ -67,6 +73,18 @@ locals {
       { source_matchers = ["severity=\"warning\""], target_matchers = ["severity=\"info\""], equal = ["namespace", "alertname"] },
       { source_matchers = ["alertname=\"InfoInhibitor\""], target_matchers = ["severity=\"info\""], equal = ["namespace"] },
       { source_matchers = ["alertname=\"BlackboxProbeFailed\""], target_matchers = ["alertname=\"CertificateExpiresSoon\""], equal = ["instance"] },
+      # Application down (alert label inhibit=namespace, e.g. VerschreibomatDown, BackmonDown): the follow-up alerts
+      # of its namespace – TargetDown, KubePodNotReady, KubeDeploymentReplicasMismatch, the app's own warnings – and
+      # the blackbox probe of its ingress (namespace label via var.blackbox_namespaces) stay silent; one mail instead
+      # of five (verschreibomat outage 2026-12-20). Other critical alerts of the namespace still go out.
+      # namespace=~".+" on every source: Alertmanager treats a label missing on both sides as equal, so a source
+      # without namespace would silence all warnings without namespace (hosts, nodes).
+      { source_matchers = ["inhibit=\"namespace\"", "namespace=~\".+\""], target_matchers = ["severity=~\"warning|info\""], equal = ["namespace"] },
+      { source_matchers = ["inhibit=\"namespace\"", "namespace=~\".+\""], target_matchers = ["alertname=\"BlackboxProbeFailed\""], equal = ["namespace"] },
+      # Apps without an own down alert (e.g. fintier): the failed probe of their ingress is the root cause and
+      # silences the warnings of the app's namespace – only for probes with a namespace (var.blackbox_namespaces;
+      # app namespaces only, never a shared one like monitoring).
+      { source_matchers = ["alertname=\"BlackboxProbeFailed\"", "namespace=~\".+\""], target_matchers = ["severity=~\"warning|info\""], equal = ["namespace"] },
       # Node/host reboot (kured, os_updates – rules/os-maintenance.yml): no warnings of that cluster meanwhile,
       # criticals still go out
       { source_matchers = ["alertname=\"MaintenanceReboot\""], target_matchers = ["severity=\"warning\""], equal = ["cluster"] },

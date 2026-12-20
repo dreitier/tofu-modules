@@ -123,6 +123,12 @@ variable "blackbox_targets" {
   description = "Blackbox probes: module (manifests/blackbox-modules.yaml) → URLs"
 }
 
+variable "blackbox_namespaces" {
+  type        = map(string)
+  default     = {}
+  description = "Blackbox target URL → namespace of the application behind it; sets the namespace label on the probe, so the app's own down alert (label inhibit=namespace) inhibits BlackboxProbeFailed"
+}
+
 # --- Loki ------------------------------------------------------------------------------------------
 
 variable "loki_s3" {
