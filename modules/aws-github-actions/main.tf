@@ -2,7 +2,7 @@
 # workflows of one repository (basement). GitHub Free has no environments for private repositories, so the
 # roles are bound to the token's sub claim instead – checked by AWS:
 #   tofu-apps       apply – runs on the apply ref (main: push, workflow_dispatch)
-#   tofu-apps-plan  plan  – pull requests and the apply ref; reads states, writes only lock files
+#   tofu-apps-plan  plan  – pull requests and the apply ref; only reads states (plan with -lock=false)
 # Both read the state passphrase of the automated units from SSM (SecureString, written write-only from
 # SOPS) – GitHub holds no secret.
 
@@ -96,10 +96,15 @@ data "aws_iam_policy_document" "access" {
     resources = local.state_objects
   }
 
-  statement {
-    sid       = "LockFiles"
-    actions   = ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"]
-    resources = local.lock_objects
+  # Only the apply locks; the plan runs with -lock=false (a cancelled plan would leave its lock file behind)
+  dynamic "statement" {
+    for_each = each.key == "apply" ? [1] : []
+
+    content {
+      sid       = "LockFiles"
+      actions   = ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"]
+      resources = local.lock_objects
+    }
   }
 
   statement {
