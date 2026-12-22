@@ -5,7 +5,7 @@ workflows of one repository (basement). GitHub Free has no environments for priv
 roles are bound to the token's sub claim instead – checked by AWS:
 ```text
   tofu-apps       apply – runs on the apply ref (main: push, workflow_dispatch)
-  tofu-apps-plan  plan  – pull requests and the apply ref; reads states, writes only lock files
+  tofu-apps-plan  plan  – pull requests and the apply ref; only reads states (plan with -lock=false)
 ```
 Both read the state passphrase of the automated units from SSM (SecureString, written write-only from
 SOPS) – GitHub holds no secret.
