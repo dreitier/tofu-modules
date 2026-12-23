@@ -34,7 +34,23 @@ user key; the client gets opaque `ovat_` access tokens (1 h) and refresh tokens 
 internal. OAuth needs HTTPS on the issuer: with `public_hostname` that host is the issuer and
 `OPENVIKING_PUBLIC_BASE_URL`; API keys keep working on both hosts.
 
-**Backup** (`backup`): a CronJob runs OpenViking's logical full backup (`ov backup`: resources, all users'
+**Backup, full dump** (`backup.full = true`, OpenViking >= v0.5.10): a CronJob requests the server-side full dump with
+the root key, waits for it and uploads it as one tar (`openviking-full/full-dump.json` + one OVPack bundle per
+account) to S3 via IRSA. Contains all accounts with content, users, groups, ACLs, settings and vectors, but no API keys.
+Needed for accounts with more than one user: OpenViking >= v0.5.9 rejects `ov backup`/`ov restore` for them (HTTP 403).
+
+- **Once per instance:** register the user `default` in the account `default`. In `api_key` mode the root key acts as
+  that user, and v0.5.10 only accepts tasks of registered users – otherwise the job fails with HTTP 412 "Identity
+  deletion is in progress". Create the account first if it doesn't exist (`POST /api/v1/admin/accounts` with
+  `{"account_id": "default", "admin_user_id": "default"}`), else
+  `POST /api/v1/admin/accounts/default/users` with `{"user_id": "default", "role": "user"}`. The returned key is not needed.
+- **Space:** the server stages the dump in its `/tmp` and keeps it on the data PVC for 24 h.
+- **Not an atomic snapshot:** the server doesn't stop writers. Changes to users or groups during the dump fail it (retry).
+- **Restore** into an empty instance: register `default`/`default`, unpack, then
+  `ov restore openviking-full --full --sudo` (`root_api_key` in ovcli.conf), check with `ov task status <id> --sudo`,
+  regenerate the users' keys.
+
+**Backup, one account** (`backup.full = false`): a CronJob runs OpenViking's logical backup (`ov backup`: resources, all users'
 memories and sessions, agent space of the account) with the key of an ADMIN user of the account, tars the
 package (one `.ovpack`, or multi-part with `max_part_size` on CLIs that support it – not v0.5.x; newer
 versions reject single files above 256 MB) and uploads it to S3 via IRSA (`PutObject` only; retention = the bucket's lifecycle rule).
@@ -55,7 +71,7 @@ to the group once – the volumes must support fsGroup (block volumes do; check 
 
 | Name | Description | Type | Default | Required |
 | ---- | ----------- | ---- | ------- | :------: |
-| <a name="input_backup"></a> [backup](#input\_backup) | Nightly logical full backup to S3 via IRSA; null = no backup. The ADMIN key of a technical user of the account (e.g. user "backup") is created in OpenViking after the account exists and written to api\_key\_kv\_name by hand. | <pre>object({<br/>    bucket           = string<br/>    role_arn         = string # IRSA role for the service account openviking-backup (s3:PutObject on the bucket)<br/>    aws_cli_image    = string<br/>    api_key_kv_name  = string<br/>    api_key_property = optional(string, "api_key")<br/>    schedule         = optional(string, "30 2 * * *")<br/>    prefix           = optional(string, "openviking")<br/>    aws_region       = optional(string, "eu-central-1")<br/>    include_vectors  = optional(bool, false) # dense vectors in the package: faster restore with the same embedding<br/>    max_part_size    = optional(string)      # e.g. "256MB": multi-part package; needs a CLI that has --max-part-size (not v0.5.x)<br/>  })</pre> | `null` | no |
+| <a name="input_backup"></a> [backup](#input\_backup) | Nightly logical backup to S3 via IRSA; null = no backup. full = true: full dump of all accounts with the root key (OpenViking >= v0.5.10, needed for accounts with more than one user; register the user "default" in the account "default" once, see README.md). full = false: `ov backup` of one single-user account with the ADMIN key that is written to api\_key\_kv\_name by hand. | <pre>object({<br/>    bucket           = string<br/>    role_arn         = string # IRSA role for the service account openviking-backup (s3:PutObject on the bucket)<br/>    aws_cli_image    = string<br/>    full             = optional(bool, false)  # all accounts incl. users, groups, ACLs, vectors; uses root_api_key_kv_name<br/>    task_timeout     = optional(number, 3600) # full: seconds to wait for the server-side dump<br/>    api_key_kv_name  = optional(string)       # required without full<br/>    api_key_property = optional(string, "api_key")<br/>    schedule         = optional(string, "30 2 * * *")<br/>    prefix           = optional(string, "openviking")<br/>    aws_region       = optional(string, "eu-central-1")<br/>    include_vectors  = optional(bool, false) # dense vectors in the package: faster restore with the same embedding<br/>    max_part_size    = optional(string)      # e.g. "256MB": multi-part package; needs a CLI that has --max-part-size (not v0.5.x)<br/>  })</pre> | `null` | no |
 | <a name="input_backup_resources"></a> [backup\_resources](#input\_backup\_resources) | Requests/limits of the backup job's containers {backup, upload} | `any` | <pre>{<br/>  "backup": {<br/>    "limits": {<br/>      "memory": "1Gi"<br/>    },<br/>    "requests": {<br/>      "cpu": "50m",<br/>      "memory": "256Mi"<br/>    }<br/>  },<br/>  "upload": {<br/>    "limits": {<br/>      "memory": "512Mi"<br/>    },<br/>    "requests": {<br/>      "cpu": "20m",<br/>      "memory": "128Mi"<br/>    }<br/>  }<br/>}</pre> | no |
 | <a name="input_cluster_issuer"></a> [cluster\_issuer](#input\_cluster\_issuer) | cert-manager ClusterIssuer for the Ingress certificate; null = no tls section, TLS by the ingress controller's default certificate (wildcard) | `string` | `null` | no |
 | <a name="input_embedding"></a> [embedding](#input\_embedding) | Ollama embedding model. Changing model or dimension means re-indexing everything; context\_length only needs a vectors-only re-index for chunks that failed before. | <pre>object({<br/>    model     = string<br/>    dimension = number<br/>    # num_ctx = num_batch of the model in tokens: Ollama embeds a text only as a whole (one physical batch) and its<br/>    # embedding defaults (num_batch 2048, num_ctx 4k) reject longer chunks. 8192 = bge-m3's training context.<br/>    # null = Ollama defaults.<br/>    context_length = optional(number, 8192)<br/>  })</pre> | <pre>{<br/>  "dimension": 1024,<br/>  "model": "bge-m3"<br/>}</pre> | no |
