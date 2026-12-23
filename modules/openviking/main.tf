@@ -13,8 +13,9 @@
 # agents running outside the VPN (claude.ai connectors, cloud agents); the issuer is then the public host.
 # Optional (var.security_context): Pod Security "restricted" – non-root, seccomp RuntimeDefault, no capabilities;
 # writable HOME on emptyDirs, Ollama's models under /ollama (existing PVC layout kept via OLLAMA_MODELS).
-# Optional (var.backup): nightly logical full backup (`ov backup`, OVPack: resources, all users' memories and
-# sessions, agent space – not the account/user/key registry) by a CronJob → S3 via IRSA (PutObject only).
+# Optional (var.backup): nightly logical backup by a CronJob → S3 via IRSA (PutObject only): var.backup.full = full
+# dump of all accounts with the root key (>= v0.5.10), otherwise `ov backup` of one account (OVPack; rejected by
+# OpenViking >= v0.5.9 for accounts with more than one user).
 
 locals {
   name        = "openviking"
@@ -595,6 +596,10 @@ resource "kubernetes_ingress_v1" "public" {
 # uploads it to S3 via IRSA (role with PutObject only, retention = the bucket's lifecycle rule). Not an atomic snapshot: content
 # written during the backup may come from different moments. The archive holds plaintext content incl. users'
 # privacy configs → encrypted, private bucket. Restore: docs of the consumer (`ov restore … --on-conflict`).
+# var.backup.full: scripts/full_backup.py replaces `ov backup` – OpenViking >= v0.5.9 answers 403 on backups of
+# accounts with more than one user. It submits the server-side full dump (all accounts incl. users, groups, ACLs,
+# settings and vectors, no API keys; root key), waits for the task and streams the files into the tar. The server
+# stages the dump in its /tmp and keeps it on the data PVC until the task expires (24 h).
 locals {
   backup_enabled     = var.backup != null
   backup_config_name = "openviking-backup-cli"
@@ -605,11 +610,26 @@ locals {
     try(var.backup.max_part_size, null) == null ? "" : "--max-part-size ${var.backup.max_part_size}",
     try(var.backup.include_vectors, false) ? "--include-vectors" : "",
   ])
-  backup_cli_conf = local.backup_enabled ? jsonencode({
-    url     = "http://${local.name}.${var.namespace}.svc.cluster.local:1933"
-    api_key = "{{ .api_key | trim }}"
-    timeout = 3600
-  }) : ""
+  backup_full = try(var.backup.full, false)
+  backup_cli_conf = local.backup_enabled ? jsonencode(merge(
+    {
+      url     = "http://${local.name}.${var.namespace}.svc.cluster.local:1933"
+      timeout = 3600
+    },
+    # root_api_key is also what the CLI uses with --sudo
+    { (local.backup_full ? "root_api_key" : "api_key") = "{{ .api_key | trim }}" },
+  )) : ""
+  backup_key_ref = local.backup_enabled ? {
+    key      = local.backup_full ? var.root_api_key_kv_name : var.backup.api_key_kv_name
+    property = local.backup_full ? var.root_api_key_property : var.backup.api_key_property
+  } : null
+  # sh for both variants, so that switching only changes the arguments
+  backup_script = local.backup_full ? "exec python3 -u - <<'PY'\n${file("${path.module}/scripts/full_backup.py")}\nPY\n" : <<-EOT
+    ov backup ${local.backup_target} ${join(" ", local.backup_flags)}
+    tar -C /work -cf /backup/openviking.tar ${local.backup_name}
+    rm -rf /work/${local.backup_name}
+    ls -l /backup/openviking.tar
+  EOT
 }
 
 resource "kubernetes_manifest" "backup_cli_config" {
@@ -627,7 +647,7 @@ resource "kubernetes_manifest" "backup_cli_config" {
         creationPolicy = "Owner"
         template       = { data = { "ovcli.conf" = local.backup_cli_conf } }
       }
-      data = [{ secretKey = "api_key", remoteRef = { key = var.backup.api_key_kv_name, property = var.backup.api_key_property } }]
+      data = [{ secretKey = "api_key", remoteRef = local.backup_key_ref }]
     }
   }
 }
@@ -670,13 +690,18 @@ resource "kubernetes_cron_job_v1" "backup" {
               name    = "backup"
               image   = var.image
               command = ["sh", "-ec"]
-              args = [<<-EOT
-                ov backup ${local.backup_target} ${join(" ", local.backup_flags)}
-                tar -C /work -cf /backup/openviking.tar ${local.backup_name}
-                rm -rf /work/${local.backup_name}
-                ls -l /backup/openviking.tar
-              EOT
-              ]
+              args    = [local.backup_script]
+              # full_backup.py (var.backup.full)
+              dynamic "env" {
+                for_each = local.backup_full ? {
+                  BACKUP_FILE          = "/backup/openviking.tar"
+                  TASK_TIMEOUT_SECONDS = tostring(var.backup.task_timeout)
+                } : {}
+                content {
+                  name  = env.key
+                  value = env.value
+                }
+              }
               env {
                 name  = "OPENVIKING_CLI_CONFIG_FILE"
                 value = "/etc/openviking-cli/ovcli.conf"

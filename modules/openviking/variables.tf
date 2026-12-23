@@ -141,14 +141,18 @@ variable "vlm" {
   default = null
 }
 
-# Nightly logical full backup to S3 via IRSA; null = no backup. The ADMIN key of a technical user of the account
-# (e.g. user "backup") is created in OpenViking after the account exists and written to api_key_kv_name by hand.
+# Nightly logical backup to S3 via IRSA; null = no backup. full = true: full dump of all accounts with the root key
+# (OpenViking >= v0.5.10, needed for accounts with more than one user; register the user "default" in the account
+# "default" once, see README.md). full = false: `ov backup` of one single-user account with the ADMIN key that is
+# written to api_key_kv_name by hand.
 variable "backup" {
   type = object({
     bucket           = string
     role_arn         = string # IRSA role for the service account openviking-backup (s3:PutObject on the bucket)
     aws_cli_image    = string
-    api_key_kv_name  = string
+    full             = optional(bool, false)  # all accounts incl. users, groups, ACLs, vectors; uses root_api_key_kv_name
+    task_timeout     = optional(number, 3600) # full: seconds to wait for the server-side dump
+    api_key_kv_name  = optional(string)       # required without full
     api_key_property = optional(string, "api_key")
     schedule         = optional(string, "30 2 * * *")
     prefix           = optional(string, "openviking")
@@ -157,6 +161,10 @@ variable "backup" {
     max_part_size    = optional(string)      # e.g. "256MB": multi-part package; needs a CLI that has --max-part-size (not v0.5.x)
   })
   default = null
+  validation {
+    condition     = var.backup == null || try(var.backup.full, false) || try(var.backup.api_key_kv_name, null) != null
+    error_message = "backup.api_key_kv_name is required unless backup.full = true."
+  }
 }
 
 variable "backup_resources" {
