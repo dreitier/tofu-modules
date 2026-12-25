@@ -121,6 +121,32 @@ variable "policies" {
   description = "Access policies from JWT groups to network resources"
 }
 
+variable "routed_networks" {
+  type = map(object({
+    description          = optional(string)
+    setup_key_generation = optional(number, 1) # bump to get a new one-off setup key
+    resources = map(object({
+      address     = string
+      description = optional(string)
+    }))
+    policies = map(object({
+      sources  = list(string)     # JWT group names
+      resource = optional(string) # key of this network's resources; null = its routing peer itself
+      protocol = string           # tcp | udp | all
+      ports    = optional(list(string))
+    }))
+  }))
+  default     = {}
+  description = "Further networks, each behind its own routing peer (group routing-peers-<key>, own setup key)"
+
+  validation {
+    condition = alltrue(flatten([for n in values(var.routed_networks) : [
+      for p in values(n.policies) : p.resource == null || contains(keys(n.resources), coalesce(p.resource, "-"))
+    ]]))
+    error_message = "policies.resource must be a key of the same network's resources, or null."
+  }
+}
+
 variable "setup_key_generation" {
   type        = number
   default     = 1
