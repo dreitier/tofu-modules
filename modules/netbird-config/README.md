@@ -26,6 +26,7 @@ Required" switch (dashboard / API, runbook) – both one-time steps.
 | <a name="input_policies"></a> [policies](#input\_policies) | Access policies from JWT groups to network resources | <pre>map(object({<br/>    sources  = list(string)     # JWT group names<br/>    resource = optional(string) # key of var.resources; null = the routing peers (gateway) themselves<br/>    protocol = string           # tcp | udp | all<br/>    ports    = optional(list(string))<br/>  }))</pre> | n/a | yes |
 | <a name="input_private_network"></a> [private\_network](#input\_private\_network) | n/a | `string` | `"10.0.0.0/16"` | no |
 | <a name="input_resources"></a> [resources](#input\_resources) | Network resources behind the gateway (key → group res-<key>) | <pre>map(object({<br/>    address     = string<br/>    description = optional(string)<br/>  }))</pre> | n/a | yes |
+| <a name="input_routed_networks"></a> [routed\_networks](#input\_routed\_networks) | Further networks, each behind its own routing peer (group routing-peers-<key>, own setup key) | <pre>map(object({<br/>    description          = optional(string)<br/>    setup_key_generation = optional(number, 1) # bump to get a new one-off setup key<br/>    resources = map(object({<br/>      address     = string<br/>      description = optional(string)<br/>    }))<br/>    policies = map(object({<br/>      sources  = list(string)     # JWT group names<br/>      resource = optional(string) # key of this network's resources; null = its routing peer itself<br/>      protocol = string           # tcp | udp | all<br/>      ports    = optional(list(string))<br/>    }))<br/>  }))</pre> | `{}` | no |
 | <a name="input_setup_key_generation"></a> [setup\_key\_generation](#input\_setup\_key\_generation) | Bump to get a new one-off setup key for the gateway | `number` | `1` | no |
 | <a name="input_token_kv_mount"></a> [token\_kv\_mount](#input\_token\_kv\_mount) | n/a | `string` | `"infra"` | no |
 | <a name="input_token_kv_name"></a> [token\_kv\_name](#input\_token\_kv\_name) | OpenBao entry with key `token`: personal access token of the NetBird service user opentofu | `string` | `"tofu/netbird"` | no |
@@ -37,4 +38,5 @@ Required" switch (dashboard / API, runbook) – both one-time steps.
 | Name | Description |
 | ---- | ----------- |
 | <a name="output_gateway_setup_key"></a> [gateway\_setup\_key](#output\_gateway\_setup\_key) | One-off setup key of the routing peer (valid 24 h): terragrunt output -raw gateway\_setup\_key |
+| <a name="output_routed_network_setup_keys"></a> [routed\_network\_setup\_keys](#output\_routed\_network\_setup\_keys) | One-off setup keys of the routing peers of var.routed\_networks (valid 24 h): terragrunt output -json routed\_network\_setup\_keys |
 <!-- END_TF_DOCS -->

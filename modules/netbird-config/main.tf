@@ -32,8 +32,13 @@ resource "netbird_account_settings" "this" {
 
 data "netbird_group" "jwt" {
   # Every group a policy names must exist in NetBird, i.e. a member has logged in since it appeared in the claim
-  for_each = toset(distinct(concat(var.user_groups, var.admin_groups, flatten([for p in values(var.policies) : p.sources]))))
-  name     = each.key
+  for_each = toset(concat(
+    var.user_groups,
+    var.admin_groups,
+    flatten([for p in values(var.policies) : p.sources]),
+    flatten([for n in values(var.routed_networks) : [for p in values(n.policies) : p.sources]]),
+  ))
+  name = each.key
 }
 
 resource "netbird_group" "routing_peers" {
