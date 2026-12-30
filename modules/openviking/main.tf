@@ -40,6 +40,8 @@ locals {
   # Paths of the public Ingress: OAuth protocol (MCP SDK: /authorize, /token, /register, /revoke, well-known
   # metadata), Studio consent (SPA + /api/v1/auth/oauth/pending/<id>, /api/v1/auth/oauth-verify, the
   # cross-device fallback /oauth/authorize/page[/status]), MCP itself and the token-authorized MCP upload URL.
+  # /health and /api/v1/fs/ls (read-only, needs a key): the Studio's first-use setup verifies the key with these two
+  # calls and shows the consent page only after that (v0.5.10).
   # Everything else (REST API, admin API) answers 404 on the public host.
   public_paths = {
     "/.well-known"                  = "Prefix"
@@ -53,6 +55,8 @@ locals {
     "/api/v1/auth/oauth-verify"     = "Exact"
     "/mcp"                          = "Prefix"
     "/api/v1/resources/temp_upload" = "Exact"
+    "/health"                       = "Exact"
+    "/api/v1/fs/ls"                 = "Exact"
   }
 
   # ov.conf (JSON) as an External Secrets template; {{ .x }} are filled from OpenBao/Vault. trim: a value written
