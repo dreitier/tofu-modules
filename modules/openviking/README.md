@@ -30,9 +30,10 @@ The root key is for administration only (Studio, users/keys) – clients use use
 authorization spec: protected resource metadata, dynamic client registration, PKCE) lets clients such as claude.ai
 connectors connect with a browser consent instead of a static key. The user confirms in the Studio with their own
 user key; the client gets opaque `ovat_` access tokens (1 h) and refresh tokens (30 d), stored hashed in
-`oauth.db` on the data PVC. The public Ingress routes only the OAuth, consent and MCP paths – REST and admin API stay
-internal. OAuth needs HTTPS on the issuer: with `public_hostname` that host is the issuer and
-`OPENVIKING_PUBLIC_BASE_URL`; API keys keep working on both hosts.
+`oauth.db` on the data PVC. The public Ingress routes only the OAuth, consent and MCP paths plus the two calls the
+Studio's key check needs (`/health`, `/api/v1/fs/ls`) – the rest of the REST API and the admin API stay internal.
+OAuth needs HTTPS on the issuer: with `public_hostname` that host is the issuer and `OPENVIKING_PUBLIC_BASE_URL`; API
+keys keep working on both hosts.
 
 **Backup, full dump** (`backup.full = true`, OpenViking >= v0.5.10): a CronJob requests the server-side full dump with
 the root key, waits for it and uploads it as one tar (`openviking-full/full-dump.json` + one OVPack bundle per
